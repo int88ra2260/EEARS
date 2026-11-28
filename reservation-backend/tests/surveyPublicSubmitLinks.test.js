@@ -29,6 +29,7 @@ jest.mock('../services/accessControl/surveyScopeGuard', () => ({
 const { sequelize, Survey, SurveyVersion, SurveyRule, SurveyModuleResponse, SurveyResponseAnswer, Semester } = require('../models');
 const { legacyModelForSurveyKey } = require('../services/surveyGateService');
 const { submitPublicResponse } = require('../services/surveyModuleService');
+const { buildActivityFeedbackSchema } = require('../constants/activityFeedbackSurvey');
 
 const surveyKey = 'english_table_feedback_114_1';
 
@@ -87,5 +88,61 @@ describe('submitPublicResponse semester and answers', () => {
       }),
     ]);
     expect(JSON.stringify(answers)).not.toContain('student@example.com');
+  });
+
+  it('匿名意見調查不帶學號也能寫入，失敗時不報不支援的類型', async () => {
+    const feedbackKey = 'activity_website_feedback_115';
+    legacyModelForSurveyKey.mockReturnValue(null);
+    Survey.findOne.mockResolvedValue({
+      id: 11,
+      surveyKey: feedbackKey,
+      currentPublishedVersionId: 8,
+    });
+    SurveyVersion.findByPk.mockResolvedValue({
+      id: 8,
+      status: 'published',
+      versionNumber: 1,
+      schemaJson: buildActivityFeedbackSchema(),
+    });
+    SurveyRule.findOne.mockResolvedValue({
+      isEnabled: true,
+      isAnonymous: true,
+      isRequired: false,
+      activityType: 'website_feedback',
+      settingsJson: { successMessage: '問卷已送出，謝謝你的回饋。' },
+    });
+
+    const answers = {
+      af_grade: '大學一年級',
+      af_attended: ['都沒有出席過'],
+      af_missed: ['沒有這種情況'],
+      af_absent_reason: '時間和課表衝突',
+      af_device: '手機',
+      af_site_friction: '目前都還順',
+    };
+    const result = await submitPublicResponse(feedbackKey, answers, {
+      ip: '127.0.0.1',
+      get: () => 'test',
+    });
+
+    expect(result.message).toBe('問卷已送出，謝謝你的回饋。');
+    expect(SurveyModuleResponse.create).toHaveBeenCalledWith(expect.objectContaining({
+      surveyId: 11,
+      surveyVersionId: 8,
+      studentId: null,
+      studentName: null,
+      studentEmail: null,
+      activityType: 'website_feedback',
+      eventType: 'website_feedback',
+    }), expect.any(Object));
+
+    SurveyModuleResponse.create.mockRejectedValueOnce(new Error("Column 'studentId' cannot be null"));
+    await expect(submitPublicResponse(feedbackKey, answers, {
+      ip: '127.0.0.1',
+      get: () => 'test',
+    })).rejects.toMatchObject({
+      message: '問卷送出失敗，請稍後再試',
+      statusCode: 500,
+    });
   });
 });

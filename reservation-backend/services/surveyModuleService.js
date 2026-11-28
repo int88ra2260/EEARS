@@ -405,6 +405,7 @@ async function submitPublicResponse(surveyKey, body, req) {
   }
 
   let moduleSaved = false;
+  let versionReady = false;
   if (pkg.surveyDbId) {
     let versionId = pkg.versionId;
     if (!versionId) {
@@ -421,9 +422,11 @@ async function submitPublicResponse(surveyKey, body, req) {
         versionId = fallback?.id || null;
       }
     }
+    versionReady = Boolean(versionId);
     if (versionId) {
-      const activityType = activityTypeForSurveyKey(surveyKey) || body.eventType || null;
+      const activityType = activityTypeForSurveyKey(surveyKey) || rule?.activityType || body.eventType || null;
       const answersSnapshot = { ...body };
+      const trimmedStudentId = body.studentId != null ? String(body.studentId).trim() : '';
       let semesterId = null;
       try {
         const semesterRow = await Semester.findOne({ where: { code: semester }, attributes: ['id'] });
@@ -436,7 +439,7 @@ async function submitPublicResponse(surveyKey, body, req) {
           surveyId: pkg.surveyDbId,
           surveyVersionId: versionId,
           semesterId,
-          studentId: body.studentId != null ? String(body.studentId).trim() : null,
+          studentId: trimmedStudentId || null,
           studentName: body.studentName || body.name || null,
           studentEmail: body.studentEmail || body.email || null,
           eventId: body.eventId != null ? Number(body.eventId) : null,
@@ -463,6 +466,12 @@ async function submitPublicResponse(surveyKey, body, req) {
         return row;
       }).catch((err) => {
         console.error('[submitPublicResponse] survey_responses dual-write failed:', err.message);
+        // 沒有 legacy 表的問卷，寫入失敗就是送出失敗。不要改報成不支援的類型。
+        if (!SurveyModel) {
+          const wrapped = new Error('問卷送出失敗，請稍後再試');
+          wrapped.statusCode = 500;
+          throw wrapped;
+        }
         return null;
       });
       moduleSaved = Boolean(created);
@@ -470,8 +479,10 @@ async function submitPublicResponse(surveyKey, body, req) {
   }
 
   if (!SurveyModel && !moduleSaved) {
-    const err = new Error('不支援的問卷類型');
-    err.statusCode = 400;
+    const err = new Error(
+      pkg.surveyDbId && !versionReady ? '問卷尚未發布，暫時無法送出' : '不支援的問卷類型'
+    );
+    err.statusCode = pkg.surveyDbId && !versionReady ? 500 : 400;
     throw err;
   }
 
