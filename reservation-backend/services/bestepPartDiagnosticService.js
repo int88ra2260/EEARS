@@ -12,10 +12,24 @@ const SKILLS = [
 
 const PART_LABELS = ['第一部分', '第二部分', '第三部分'];
 
-const COMPARISON_NOTE = '各部分滿分不同，弱項用達成率比較。這是各次考試或這批學生的描述，不能當成教學造成成績上升的證明。';
-const HISTORY_NOTE = '各次考試各自計算平均達成率。同一人可以出現在多次考試，人數不加總。總分為 0 且 CEFR 空白的列是未作答，不計入。沒有部分分數的列不計入。';
+const COMPARISON_NOTE = '這是各次考試或這批學生的描述，不能當成教學造成成績上升的證明。';
+const HISTORY_NOTE = '各次考試各自計算平均達成率。同一人可以出現在多次考試，人數不加總。總分為 0 且 CEFR 空白的列是未作答，不計入。沒有部分分數的列不計入。學期後面的等級是該科有 CEFR 的人：A1 到 C2 記成 1 到 6，加號再加 0.5，平均後取最接近的一級。';
 const PRE_EXAM_NOTE = '母體是這學期報名成功、且有應考項目的學生。115-1 之前，有成績的學生也算進母體。細項用他們最近一次更早的培力成績，不含本學期這一梯。只計算該生這次有報考的技能。';
-const APPROACHING_NOTE = '依該科自己的 CEFR 圈出 B1 與 B1+，看這一梯還沒到 B2 的人哪一部分較弱。更早匯入、加號已被拿掉的列會落在 B1，無法再拆成 B1+。未作答與沒有部分分數的列不計入。';
+const APPROACHING_NOTE = '依該科自己的 CEFR 圈出 B1 與 B1+，看這一梯還沒到 B2 的人各部分的達成率。更早匯入、加號已被拿掉的列會落在 B1，無法再拆成 B1+。未作答與沒有部分分數的列不計入。';
+const CEFR_SCALE = Object.freeze([
+  ['A1', 1],
+  ['A1+', 1.5],
+  ['A2', 2],
+  ['A2+', 2.5],
+  ['B1', 3],
+  ['B1+', 3.5],
+  ['B2', 4],
+  ['B2+', 4.5],
+  ['C1', 5],
+  ['C1+', 5.5],
+  ['C2', 6],
+  ['C2+', 6.5],
+]);
 
 const PART_SCORE_ATTRIBUTES = SKILLS.flatMap((skill) => [
   `${skill.key}AchievementRate`,
@@ -87,13 +101,19 @@ function skillAttempted(row, skill) {
   return score != null && score !== 0;
 }
 
-function markWeakest(parts) {
-  const usable = parts.filter((part) => part.count > 0 && part.meanRate != null);
-  const lowest = usable.length ? Math.min(...usable.map((part) => part.meanRate)) : null;
-  return parts.map((part) => ({
-    ...part,
-    weakest: lowest != null && part.count > 0 && part.meanRate === lowest,
-  }));
+function cefrPoint(level) {
+  const text = trimText(level).toUpperCase().replace(/＋/g, '+');
+  const found = CEFR_SCALE.find(([label]) => label === text);
+  return found ? found[1] : null;
+}
+
+function averageCefr(points) {
+  if (!points.length) return null;
+  const mean = points.reduce((sum, value) => sum + value, 0) / points.length;
+  const stepped = Math.round(mean * 2) / 2;
+  const clamped = Math.min(6.5, Math.max(1, stepped));
+  const found = CEFR_SCALE.find(([, value]) => value === clamped);
+  return found ? found[0] : null;
 }
 
 function partShell(skill, partIndex) {
@@ -102,7 +122,6 @@ function partShell(skill, partIndex) {
     skillLabel: skill.label,
     part: partIndex + 1,
     label: `${skill.label}${PART_LABELS[partIndex]}`,
-    fullMark: skill.fullMarks[partIndex],
   };
 }
 
@@ -118,8 +137,9 @@ function collectSemesters(scores) {
 function buildHistory(scores) {
   const semesters = collectSemesters(scores);
   const parts = [];
+  const cefrBySkill = {};
   SKILLS.forEach((skill) => {
-    const built = skill.fullMarks.map((fullMark, partIndex) => {
+    const built = skill.fullMarks.map((_, partIndex) => {
       const bySemester = {};
       semesters.forEach((semester) => {
         const rates = [];
@@ -134,25 +154,28 @@ function buildHistory(scores) {
       });
       return {
         ...partShell(skill, partIndex),
-        fullMark,
         bySemester,
       };
     });
+    const levelsBySemester = {};
     semesters.forEach((semester) => {
-      const cells = built.map((part) => part.bySemester[semester]);
-      const usable = cells.filter((cell) => cell.count > 0 && cell.meanRate != null);
-      const lowest = usable.length ? Math.min(...usable.map((cell) => cell.meanRate)) : null;
-      built.forEach((part) => {
-        const cell = part.bySemester[semester];
-        cell.weakest = lowest != null && cell.count > 0 && cell.meanRate === lowest;
+      const points = [];
+      (scores || []).forEach((row) => {
+        if (trimText(row.semester) !== semester) return;
+        const point = cefrPoint(row[skill.levelField]);
+        if (point == null) return;
+        points.push(point);
       });
+      levelsBySemester[semester] = averageCefr(points);
     });
+    cefrBySkill[skill.key] = levelsBySemester;
     parts.push(...built);
   });
   return {
     sumsPeople: false,
     note: HISTORY_NOTE,
     semesters,
+    cefrBySkill,
     parts,
   };
 }
@@ -241,13 +264,13 @@ function buildPreExam(semester, registrations, scores) {
 
   const parts = [];
   SKILLS.forEach((skill, skillIndex) => {
-    const built = skill.fullMarks.map((fullMark, partIndex) => ({
-      ...partShell(skill, partIndex),
-      fullMark,
-      count: buckets[skillIndex][partIndex].length,
-      meanRate: meanRate(buckets[skillIndex][partIndex]),
-    }));
-    parts.push(...markWeakest(built));
+    skill.fullMarks.forEach((_, partIndex) => {
+      parts.push({
+        ...partShell(skill, partIndex),
+        count: buckets[skillIndex][partIndex].length,
+        meanRate: meanRate(buckets[skillIndex][partIndex]),
+      });
+    });
   });
 
   return {
@@ -281,7 +304,7 @@ function buildApproaching(semester, scores) {
         if (!inGroup) return false;
         return skill.fullMarks.some((_, partIndex) => partRate(row, skill, partIndex) != null);
       });
-      const parts = markWeakest(skill.fullMarks.map((fullMark, partIndex) => {
+      const parts = skill.fullMarks.map((_, partIndex) => {
         const rates = [];
         matched.forEach((row) => {
           const rate = partRate(row, skill, partIndex);
@@ -290,11 +313,10 @@ function buildApproaching(semester, scores) {
         return {
           part: partIndex + 1,
           label: PART_LABELS[partIndex],
-          fullMark,
           count: rates.length,
           meanRate: meanRate(rates),
         };
-      }));
+      });
       return { level, count: matched.length, parts };
     });
     return { skill: skill.key, label: skill.label, groups };

@@ -61,9 +61,10 @@ describe('buildPartDiagnostics', () => {
 
     expect(result.history.sumsPeople).toBe(false);
     expect(result.history.semesters).toEqual(['113-2', '114-1']);
-    expect(speakingPart3.bySemester['113-2']).toEqual({ count: 2, meanRate: 45, weakest: true });
-    expect(speakingPart3.bySemester['114-1']).toEqual({ count: 2, meanRate: 65, weakest: false });
-    expect(speakingPart2.bySemester['114-1'].weakest).toBe(true);
+    expect(speakingPart3.bySemester['113-2']).toEqual({ count: 2, meanRate: 45 });
+    expect(speakingPart3.bySemester['114-1']).toEqual({ count: 2, meanRate: 65 });
+    expect(result.history.cefrBySkill.speaking['113-2']).toBe('B1');
+    expect(result.history.cefrBySkill.speaking['114-1']).toBe('B1');
     expect(JSON.stringify(result)).not.toMatch(/P1|P2|MISS/);
   });
 
@@ -89,7 +90,7 @@ describe('buildPartDiagnostics', () => {
     expect(result.preExam.registeredStudentCount).toBe(3);
     expect(result.preExam.withPriorParts).toBe(2);
     expect(result.preExam.withoutPriorParts).toBe(1);
-    expect(speaking.find((part) => part.part === 3)).toMatchObject({ count: 1, meanRate: 55, weakest: true });
+    expect(speaking.find((part) => part.part === 3)).toMatchObject({ count: 1, meanRate: 55 });
     expect(listening.find((part) => part.part === 3)).toMatchObject({ count: 1, meanRate: 30 });
     expect(JSON.stringify(result.preExam)).not.toMatch(/S1|S2|S3/);
   });
@@ -124,7 +125,7 @@ describe('buildPartDiagnostics', () => {
     expect(JSON.stringify(result.preExam)).not.toMatch(/OLD/);
   });
 
-  it('separates B1 and B1+ and ignores B2 when looking for the weak part', () => {
+  it('separates B1 and B1+ and leaves B2 out of those groups', () => {
     const result = buildPartDiagnostics({
       semester: '114-1',
       registrations: [],
@@ -141,7 +142,7 @@ describe('buildPartDiagnostics', () => {
 
     expect(result.approachingB2.status).toBe('ready');
     expect(b1.count).toBe(1);
-    expect(b1.parts.find((part) => part.part === 3)).toMatchObject({ meanRate: 40, weakest: true });
+    expect(b1.parts.find((part) => part.part === 3)).toMatchObject({ meanRate: 40 });
     expect(plus.count).toBe(1);
     expect(plus.parts.find((part) => part.part === 3).meanRate).toBe(50);
     expect(combined.count).toBe(2);
@@ -158,5 +159,20 @@ describe('buildPartDiagnostics', () => {
     expect(result.preExam.status).toBe('needs_single_semester');
     expect(result.approachingB2.status).toBe('needs_single_semester');
     expect(result.history.semesters).toEqual(['114-1']);
+  });
+
+  it('places the nearest CEFR after averaging a skill, and keeps a plus when the mean falls on it', () => {
+    const result = buildPartDiagnostics({
+      semester: '114-1',
+      registrations: [],
+      scores: [
+        score({ studentId: 'LOW', semester: '113-2', listeningLevel: 'A2', speakingLevel: 'B1' }),
+        score({ studentId: 'HIGH', semester: '113-2', listeningLevel: 'B1', speakingLevel: 'B2' }),
+      ],
+    });
+
+    expect(result.history.cefrBySkill.listening['113-2']).toBe('A2+');
+    expect(result.history.cefrBySkill.speaking['113-2']).toBe('B1+');
+    expect(result.history.cefrBySkill.reading['113-2']).toBeNull();
   });
 });

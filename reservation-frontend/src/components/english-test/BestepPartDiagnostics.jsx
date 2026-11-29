@@ -17,8 +17,12 @@ function formatRate(cell) {
   const mean = finiteNumber(cell?.meanRate);
   const count = finiteNumber(cell?.count);
   if (mean == null || count == null || count === 0) return '沒有細項';
-  const weak = cell.weakest ? '，較弱' : '';
-  return `${mean.toFixed(1)}%（${formatPeople(count)} 人${weak}）`;
+  return `${mean.toFixed(1)}%（${formatPeople(count)} 人）`;
+}
+
+function semesterLabel(history, skill, semester) {
+  const level = history?.cefrBySkill?.[skill]?.[semester];
+  return level ? `${semester}(${level})` : semester;
 }
 
 function partsForSkill(parts, skill) {
@@ -61,9 +65,8 @@ function HistoryTable({ history }) {
             <thead>
               <tr>
                 <th scope="col">部分</th>
-                <th scope="col">滿分</th>
                 {semesters.map((semester) => (
-                  <th key={semester} scope="col">{semester}</th>
+                  <th key={semester} scope="col">{semesterLabel(history, skill, semester)}</th>
                 ))}
               </tr>
             </thead>
@@ -71,15 +74,9 @@ function HistoryTable({ history }) {
               {rows.map((row) => (
                 <tr key={`${row.skill}-${row.part}`}>
                   <th scope="row">{row.label}</th>
-                  <td>{row.fullMark}</td>
-                  {semesters.map((semester) => {
-                    const cell = row.bySemester?.[semester];
-                    return (
-                      <td key={semester} className={cell?.weakest ? 'et-analytics-weak' : undefined}>
-                        {formatRate(cell)}
-                      </td>
-                    );
-                  })}
+                  {semesters.map((semester) => (
+                    <td key={semester}>{formatRate(row.bySemester?.[semester])}</td>
+                  ))}
                 </tr>
               ))}
             </tbody>
@@ -107,7 +104,6 @@ function PartMeanTable({ parts, caption }) {
             <thead>
               <tr>
                 <th scope="col">部分</th>
-                <th scope="col">滿分</th>
                 <th scope="col">平均達成率</th>
               </tr>
             </thead>
@@ -115,8 +111,7 @@ function PartMeanTable({ parts, caption }) {
               {skillRows.map((row) => (
                 <tr key={`${row.skill}-${row.part}`}>
                   <th scope="row">{row.label}</th>
-                  <td>{row.fullMark}</td>
-                  <td className={row.weakest ? 'et-analytics-weak' : undefined}>{formatRate(row)}</td>
+                  <td>{formatRate(row)}</td>
                 </tr>
               ))}
             </tbody>
@@ -154,7 +149,6 @@ function ApproachingTables({ approaching }) {
                 <thead>
                   <tr>
                     <th scope="col">部分</th>
-                    <th scope="col">滿分</th>
                     <th scope="col">平均達成率</th>
                   </tr>
                 </thead>
@@ -162,8 +156,7 @@ function ApproachingTables({ approaching }) {
                   {(group.parts || []).map((part) => (
                     <tr key={part.part}>
                       <th scope="row">{part.label}</th>
-                      <td>{part.fullMark}</td>
-                      <td className={part.weakest ? 'et-analytics-weak' : undefined}>{formatRate(part)}</td>
+                      <td>{formatRate(part)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -202,7 +195,7 @@ export default function BestepPartDiagnostics({ partDiagnostics, semester }) {
       <section className="et-analytics-panel" aria-labelledby="bestep-part-preexam-title">
         <div className="et-analytics-panel-head">
           <div>
-            <h3 id="bestep-part-preexam-title">考前：這批報名學生先前較弱的部分</h3>
+            <h3 id="bestep-part-preexam-title">考前：這批報名學生先前的部分達成率</h3>
             <p>{preExam?.note}</p>
           </div>
         </div>
@@ -229,7 +222,7 @@ export default function BestepPartDiagnostics({ partDiagnostics, semester }) {
             </dl>
             <PartMeanTable
               parts={preExam?.parts}
-              caption="平均達成率來自這批學生最近一次更早的培力成績。較弱是該科三部分裡平均較低的部分。"
+              caption="平均達成率來自這批學生最近一次更早的培力成績。"
             />
           </>
         )}
@@ -238,7 +231,7 @@ export default function BestepPartDiagnostics({ partDiagnostics, semester }) {
       <section className="et-analytics-panel" aria-labelledby="bestep-part-b1-title">
         <div className="et-analytics-panel-head">
           <div>
-            <h3 id="bestep-part-b1-title">B1 與 B1+ 較弱的部分</h3>
+            <h3 id="bestep-part-b1-title">B1 與 B1+ 的部分達成率</h3>
             <p>{partDiagnostics.approachingB2?.note}</p>
           </div>
         </div>

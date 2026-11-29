@@ -408,21 +408,23 @@ describe('AnalyticsSection decision overview', () => {
       <AnalyticsSection
         {...readyProps}
         partDiagnostics={{
-          comparisonNote: '弱項用達成率比較。',
+          comparisonNote: '這是各次考試或這批學生的描述。',
           history: {
             sumsPeople: false,
             note: '各次考試各自計算平均達成率。',
             semesters: ['113-2', '114-1'],
+            cefrBySkill: {
+              speaking: { '113-2': 'B1', '114-1': 'B1+' },
+            },
             parts: [
               {
                 skill: 'speaking',
                 skillLabel: '口說',
                 part: 3,
                 label: '口說第三部分',
-                fullMark: 150,
                 bySemester: {
-                  '113-2': { count: 10, meanRate: 48, weakest: true },
-                  '114-1': { count: 12, meanRate: 61, weakest: false },
+                  '113-2': { count: 10, meanRate: 48 },
+                  '114-1': { count: 12, meanRate: 61 },
                 },
               },
             ],
@@ -439,10 +441,8 @@ describe('AnalyticsSection decision overview', () => {
                 skillLabel: '口說',
                 part: 3,
                 label: '口說第三部分',
-                fullMark: 150,
                 count: 5,
                 meanRate: 52,
-                weakest: true,
               },
             ],
           },
@@ -457,12 +457,12 @@ describe('AnalyticsSection decision overview', () => {
                   {
                     level: 'B1',
                     count: 4,
-                    parts: [{ part: 3, label: '第三部分', fullMark: 150, count: 4, meanRate: 41, weakest: true }],
+                    parts: [{ part: 3, label: '第三部分', count: 4, meanRate: 41 }],
                   },
                   {
                     level: 'B1+',
                     count: 2,
-                    parts: [{ part: 3, label: '第三部分', fullMark: 150, count: 2, meanRate: 58, weakest: true }],
+                    parts: [{ part: 3, label: '第三部分', count: 2, meanRate: 58 }],
                   },
                 ],
               },
@@ -474,12 +474,16 @@ describe('AnalyticsSection decision overview', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: '部分細項' }));
     expect(screen.getByRole('heading', { name: '各次考試的部分達成率' })).toBeInTheDocument();
-    expect(screen.getByText('48.0%（10 人，較弱）')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: '113-2(B1)' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: '114-1(B1+)' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '滿分' })).not.toBeInTheDocument();
+    expect(screen.getByText('48.0%（10 人）')).toBeInTheDocument();
     expect(screen.getByText('61.0%（12 人）')).toBeInTheDocument();
-    expect(screen.getByText('52.0%（5 人，較弱）')).toBeInTheDocument();
+    expect(screen.getByText('52.0%（5 人）')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'B1' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'B1+' })).toBeInTheDocument();
-    expect(screen.getByText('41.0%（4 人，較弱）')).toBeInTheDocument();
-    expect(screen.getByText('弱項用達成率比較。')).toBeInTheDocument();
+    expect(screen.getByText('41.0%（4 人）')).toBeInTheDocument();
+    expect(screen.queryByText(/較弱/)).not.toBeInTheDocument();
+    expect(screen.getByText('這是各次考試或這批學生的描述。')).toBeInTheDocument();
   });
 });
