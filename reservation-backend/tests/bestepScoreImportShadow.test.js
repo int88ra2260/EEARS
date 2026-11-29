@@ -101,14 +101,14 @@ describe('BESTEP score import shadow boundary', () => {
     const offBefore = XLSX.utils.sheet_to_json(XLSX.readFile(offFile).Sheets.scores);
     readFile.mockClear();
 
-    const off = await importScoreData(offFile, '114-2');
+    const off = await importScoreData(offFile, '115-1');
     const offReads = readFile.mock.calls.length;
     const offUpserts = BestepExamScore.upsert.mock.calls.length;
     const offLookups = findRegistrationForSemester.mock.calls.length;
 
     process.env.BESTEP_FILE_QUALITY_SHADOW_ENABLED = 'true';
     const observe = jest.spyOn(runtime, 'observeBestepScoreImport');
-    const on = await importScoreData(onFile, '114-2');
+    const on = await importScoreData(onFile, '115-1');
 
     expect(comparable(on)).toEqual(comparable(off));
     expect(on.imported).toBe(2);
@@ -137,7 +137,7 @@ describe('BESTEP score import shadow boundary', () => {
   test('K03 flag off does not call the shadow', async () => {
     const file = writeBook([sheetRow('SYN1')]);
     const observe = jest.spyOn(runtime, 'observeBestepScoreImport');
-    await importScoreData(file, '114-2');
+    await importScoreData(file, '115-1');
     expect(observe).not.toHaveBeenCalled();
     fs.unlinkSync(file);
     observe.mockRestore();
@@ -149,7 +149,7 @@ describe('BESTEP score import shadow boundary', () => {
       throw new Error('shadow failed');
     });
     const file = writeBook([sheetRow('SYN1')]);
-    const result = await importScoreData(file, '114-2');
+    const result = await importScoreData(file, '115-1');
     expect(result.imported).toBe(1);
     expect(transaction.commit).toHaveBeenCalled();
     expect(transaction.rollback).not.toHaveBeenCalled();
@@ -159,7 +159,7 @@ describe('BESTEP score import shadow boundary', () => {
     const liveObserve = jest.spyOn(runtime, 'observeBestepScoreImport');
     transaction.commit.mockRejectedValueOnce(new Error('commit failed'));
     const failing = writeBook([sheetRow('SYN1')]);
-    await expect(importScoreData(failing, '114-2')).rejects.toThrow('commit failed');
+    await expect(importScoreData(failing, '115-1')).rejects.toThrow('commit failed');
     expect(transaction.rollback).toHaveBeenCalled();
     expect(liveObserve).not.toHaveBeenCalled();
     fs.unlinkSync(failing);
@@ -170,7 +170,7 @@ describe('BESTEP score import shadow boundary', () => {
     process.env.BESTEP_FILE_QUALITY_SHADOW_ENABLED = 'true';
     const observe = jest.spyOn(runtime, 'observeBestepScoreImport');
     const file = writeBook([sheetRow('SYN1'), sheetRow('MIS1')]);
-    const result = await importScoreData(file, '114-2');
+    const result = await importScoreData(file, '115-1');
     expect(result.imported).toBe(1);
     expect(result.skipped).toBe(1);
     expect(observe).toHaveBeenCalledTimes(1);
@@ -190,7 +190,7 @@ describe('BESTEP score import shadow boundary', () => {
     const blocked = jest.spyOn(runtime, 'observeBestepScoreImport');
     transaction.commit.mockRejectedValueOnce(new Error('commit failed'));
     const failing = writeBook([sheetRow('SYN1')]);
-    await expect(importScoreData(failing, '114-2')).rejects.toThrow('commit failed');
+    await expect(importScoreData(failing, '115-1')).rejects.toThrow('commit failed');
     expect(transaction.rollback).toHaveBeenCalled();
     expect(blocked).not.toHaveBeenCalled();
     fs.unlinkSync(failing);
@@ -203,7 +203,7 @@ describe('BESTEP score import shadow boundary', () => {
       throw new Error('student SYN1 shadow');
     });
     const file = writeBook([sheetRow('SYN1')]);
-    const shadowed = await importScoreData(file, '114-2');
+    const shadowed = await importScoreData(file, '115-1');
     expect(shadowed.imported).toBe(1);
     expect(shadowed.errors).toEqual([]);
     fs.unlinkSync(file);
@@ -212,7 +212,7 @@ describe('BESTEP score import shadow boundary', () => {
     const liveObserve = jest.spyOn(runtime, 'observeBestepScoreImport');
     readFile.mockImplementation(() => { throw new Error('parse failed SYN1'); });
     const unreadable = writeBook([sheetRow('SYN1')]);
-    await expect(importScoreData(unreadable, '114-2')).rejects.toThrow('parse failed SYN1');
+    await expect(importScoreData(unreadable, '115-1')).rejects.toThrow('parse failed SYN1');
     expect(liveObserve).not.toHaveBeenCalled();
     expect(transaction.rollback).toHaveBeenCalled();
     fs.unlinkSync(unreadable);
@@ -223,11 +223,11 @@ describe('BESTEP score import shadow boundary', () => {
     BestepExamScore.upsert.mockRejectedValue(new Error('upsert failed SYN1'));
     const offFile = writeBook([sheetRow('SYN1')]);
     delete process.env.BESTEP_FILE_QUALITY_SHADOW_ENABLED;
-    const off = await importScoreData(offFile, '114-2');
+    const off = await importScoreData(offFile, '115-1');
     process.env.BESTEP_FILE_QUALITY_SHADOW_ENABLED = 'true';
     const onObserve = jest.spyOn(runtime, 'observeBestepScoreImport');
     const onFile = writeBook([sheetRow('SYN1')]);
-    const on = await importScoreData(onFile, '114-2');
+    const on = await importScoreData(onFile, '115-1');
     expect(comparable(on)).toEqual(comparable(off));
     expect(on.imported).toBe(0);
     expect(on.skipped).toBe(1);
@@ -238,5 +238,16 @@ describe('BESTEP score import shadow boundary', () => {
     fs.unlinkSync(offFile);
     fs.unlinkSync(onFile);
     onObserve.mockRestore();
+  });
+
+  test('semesters before 115-1 write scores without a successful registration', async () => {
+    const file = writeBook([sheetRow('MIS1')]);
+    const result = await importScoreData(file, '114-2');
+    expect(result.imported).toBe(1);
+    expect(result.skipped).toBe(0);
+    expect(result.errors).toEqual([]);
+    expect(findRegistrationForSemester).not.toHaveBeenCalled();
+    expect(BestepExamScore.upsert).toHaveBeenCalledTimes(1);
+    fs.unlinkSync(file);
   });
 });

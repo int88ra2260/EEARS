@@ -94,6 +94,36 @@ describe('buildPartDiagnostics', () => {
     expect(JSON.stringify(result.preExam)).not.toMatch(/S1|S2|S3/);
   });
 
+  it('counts a pre-115-1 score row as the registration population', () => {
+    const result = buildPartDiagnostics({
+      semester: '114-1',
+      registrations: [],
+      scores: [
+        score({
+          studentId: 'OLD',
+          semester: '113-2',
+          listeningPart3Rate: 40,
+          speakingScore: null,
+          speakingLevel: null,
+        }),
+        score({
+          studentId: 'OLD',
+          semester: '114-1',
+          listeningScore: 20,
+          listeningLevel: 'A2',
+          speakingScore: null,
+          speakingLevel: null,
+        }),
+      ],
+    });
+
+    expect(result.preExam.registeredStudentCount).toBe(1);
+    expect(result.preExam.withPriorParts).toBe(1);
+    const listening = result.preExam.parts.find((part) => part.skill === 'listening' && part.part === 3);
+    expect(listening).toMatchObject({ count: 1, meanRate: 40 });
+    expect(JSON.stringify(result.preExam)).not.toMatch(/OLD/);
+  });
+
   it('separates B1 and B1+ and ignores B2 when looking for the weak part', () => {
     const result = buildPartDiagnostics({
       semester: '114-1',

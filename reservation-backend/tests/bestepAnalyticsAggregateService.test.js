@@ -288,18 +288,18 @@ describe('buildBestepAnalyticsExtension', () => {
 
   it('counts blank ids, duplicates, and unmatched imports without emitting student fields', () => {
     const result = buildBestepAnalyticsExtension({
-      semester: '114-2',
+      semester: '115-1',
       registrations: [
-        registration({ studentId: '   ' }),
-        registration({ studentId: 'D1', status: 'pending' }),
+        registration({ studentId: '   ', semester: '115-1' }),
+        registration({ studentId: 'D1', semester: '115-1', status: 'pending' }),
       ],
       attendance: [
-        attendance({ studentId: 'D1', examType: 'L' }),
-        attendance({ studentId: '', examType: 'R' }),
+        attendance({ studentId: 'D1', semester: '115-1', examType: 'L' }),
+        attendance({ studentId: '', semester: '115-1', examType: 'R' }),
       ],
       scores: [
-        score({ studentId: 'D1', listeningScore: 8, listeningLevel: 'C1' }),
-        score({ studentId: 'D1', listeningScore: 9, listeningLevel: 'C2' }),
+        score({ studentId: 'D1', semester: '115-1', listeningScore: 8, listeningLevel: 'C1' }),
+        score({ studentId: 'D1', semester: '115-1', listeningScore: 9, listeningLevel: 'C2' }),
       ],
     });
 
@@ -310,6 +310,51 @@ describe('buildBestepAnalyticsExtension', () => {
     expect(result.scores.duplicateScoreRows).toBe(1);
     expect(result.scores.skills.listening.withScore).toBe(0);
     expect(Object.keys(result).sort()).toEqual(['attendance', 'registrationSummary', 'scores']);
+  });
+
+  it('treats a pre-115-1 score as successful registration and leaves 115-1 gated', () => {
+    const historical = buildBestepAnalyticsExtension({
+      semester: '114-2',
+      registrations: [
+        registration({ studentId: 'D1', status: 'pending', examType: 'NON' }),
+        registration({ studentId: 'KEEP', status: 'success', examType: 'SW' }),
+      ],
+      scores: [
+        score({
+          studentId: 'D1',
+          listeningScore: 40,
+          listeningLevel: 'B1',
+          readingScore: 30,
+          readingLevel: 'A2',
+        }),
+        score({
+          studentId: 'NEW',
+          listeningScore: 10,
+          listeningLevel: 'A1',
+          speakingScore: 20,
+          speakingLevel: 'A2',
+        }),
+      ],
+    });
+    const current = buildBestepAnalyticsExtension({
+      semester: '115-1',
+      registrations: [registration({ studentId: 'OK', semester: '115-1', examType: 'LR' })],
+      scores: [
+        score({ studentId: 'OK', semester: '115-1', listeningScore: 80, listeningLevel: 'B2' }),
+        score({ studentId: 'GHOST', semester: '115-1', listeningScore: 90, listeningLevel: 'C1' }),
+      ],
+    });
+
+    expect(historical.registrationSummary.successStudentCount).toBe(3);
+    expect(historical.registrationSummary.successByExamType).toMatchObject({ LR: 1, SW: 1, LRSW: 1 });
+    expect(historical.scores.unmatchedScoreStudents).toBe(0);
+    expect(historical.scores.skills.listening.withScore).toBe(2);
+    expect(historical.scores.skills.speaking.withScore).toBe(1);
+    expect(current.registrationSummary.successStudentCount).toBe(1);
+    expect(current.scores.unmatchedScoreStudents).toBe(1);
+    expect(current.scores.skills.listening.withScore).toBe(1);
+    expect(JSON.stringify(historical)).not.toMatch(/D1|KEEP|NEW/);
+    expect(JSON.stringify(current)).not.toMatch(/OK|GHOST/);
   });
 });
 

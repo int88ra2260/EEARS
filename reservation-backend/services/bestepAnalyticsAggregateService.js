@@ -1,6 +1,10 @@
 'use strict';
 
 const { normalizeExamTypeCode } = require('../utils/englishTestExamType');
+const {
+  applyHistoricalScoreRegistration,
+  scoreStandsInForRegistration,
+} = require('../utils/bestepScoreRegistrationPolicy');
 
 const ATOMIC_SKILLS = ['L', 'R', 'S', 'W'];
 const AGGREGATE_EXAM_TYPES = new Set(['LR', 'SW']);
@@ -16,7 +20,7 @@ const SCORE_SKILLS = [
 ];
 
 const PRESENT_LABEL = '匯入紀錄標示出席，來源尚待確認';
-const SITTING_B2_NOTE = '各次考試各自計算。達 B2 以上是 B2、B2+、C1、C1+、C2、C2+。分母是該次、該技能有成績的人數。人數不加總。同一位學生可以出現在多次考試。沒有系統報名的學期，改以該次成績匯入列計算。';
+const SITTING_B2_NOTE = '各次考試各自計算。達 B2 以上是 B2、B2+、C1、C1+、C2、C2+。分母是該次、該技能有成績的人數。人數不加總。同一位學生可以出現在多次考試。115-1 之前，有成績的學生視為報名成功。115-1 起只計算報名成功。';
 const ATTENDANCE_LIMITS = {
   confirmedAttendance: false,
   presentMeaning: 'import_marked_unconfirmed',
@@ -415,7 +419,8 @@ function buildBestepAnalyticsExtension({
   const attendanceRows = filterSemester(attendance, requested);
   const scoreRows = filterSemester(scores, requested);
   const blocked = requested === 'all';
-  const registrationIndex = indexByStudent(registrationRows.kept);
+  const effectiveRegistrations = applyHistoricalScoreRegistration(registrationRows.kept, scoreRows.kept);
+  const registrationIndex = indexByStudent(effectiveRegistrations);
   const attendanceIndex = indexByStudent(blocked ? [] : attendanceRows.kept);
   const scoreIndex = indexByStudent(blocked ? [] : scoreRows.kept);
   const registrationCollisions = collisionKeySet(registrationIndex);
@@ -424,13 +429,13 @@ function buildBestepAnalyticsExtension({
 
   return {
     registrationSummary: {
-      ...buildRegistrationSummary(registrationRows.kept, registrationCollisions),
+      ...buildRegistrationSummary(effectiveRegistrations, registrationCollisions),
       ignoredOtherSemesterRows: registrationRows.ignored,
     },
     attendance: {
       ...buildAttendance(
         blocked ? [] : attendanceRows.kept,
-        registrationRows.kept,
+        effectiveRegistrations,
         registrationCollisions,
         attendanceCollisions,
         blocked,
@@ -441,7 +446,7 @@ function buildBestepAnalyticsExtension({
     scores: {
       ...buildScores(
         blocked ? [] : scoreRows.kept,
-        registrationRows.kept,
+        effectiveRegistrations,
         registrationCollisions,
         scoreCollisions,
         blocked,
@@ -469,6 +474,13 @@ function collectSemesters(registrations, scores) {
 }
 
 function registrationsForSitting(registrations, scores, semester) {
+  if (scoreStandsInForRegistration(semester)) {
+    const hasRegistrationRow = (registrations || []).some((row) => trimText(row.semester) === semester);
+    return {
+      rows: (registrations || []).filter((row) => trimText(row.semester) === semester),
+      population: hasRegistrationRow ? 'registered' : 'scores_only',
+    };
+  }
   const hasRegistrationRow = (registrations || []).some((row) => trimText(row.semester) === semester);
   if (hasRegistrationRow) {
     return { rows: registrations, population: 'registered' };

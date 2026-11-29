@@ -11,6 +11,7 @@ const {
 } = require('../models');
 const { Op } = require('sequelize');
 const { findRegistrationForSemester } = require('./englishTestRegistrationService');
+const { scoreStandsInForRegistration } = require('../utils/bestepScoreRegistrationPolicy');
 const bestepFileQualityShadow = require('../analytics-contracts/pilots/bestepFileQualityShadowRuntime');
 
 // CEFR 等級列表
@@ -563,19 +564,21 @@ async function importScoreData(filePath, semester) {
 
         const cleanStudentId = String(studentId).trim().toUpperCase();
 
-        // 驗證學號是否存在於本學期報名記錄中（且 status='success'）
-        const { registration } = await findRegistrationForSemester(cleanStudentId, semester, { transaction });
+        // 115-1 起仍須該學期報名成功。更早的學期沒有系統報名，成績列本身就是報名成功。
+        if (!scoreStandsInForRegistration(semester)) {
+          const { registration } = await findRegistrationForSemester(cleanStudentId, semester, { transaction });
 
-        if (!registration || registration.status !== 'success') {
-          errors.push({
-            row: rowNum,
-            studentId: cleanStudentId,
-            name: name || '',
-            error: 'STUDENT_NOT_FOUND',
-            message: '找不到該學號的報名記錄（或報名狀態不是「報名成功」）'
-          });
-          skipped++;
-          continue;
+          if (!registration || registration.status !== 'success') {
+            errors.push({
+              row: rowNum,
+              studentId: cleanStudentId,
+              name: name || '',
+              error: 'STUDENT_NOT_FOUND',
+              message: '找不到該學號的報名記錄（或報名狀態不是「報名成功」）'
+            });
+            skipped++;
+            continue;
+          }
         }
 
         // 驗證分數（轉換為數字）

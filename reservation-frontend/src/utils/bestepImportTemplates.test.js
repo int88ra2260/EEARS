@@ -57,6 +57,7 @@ describe('buildBestepScoreTemplateSheets', () => {
   it('tells importers that plus levels stay and part columns are optional', () => {
     const guide = guideRows.map((line) => line[0]).join('\n');
     expect(guide).toContain('加號會保留');
+    expect(guide).toContain('115-1 之前沒有系統報名也可以匯入');
     expect(guide).not.toContain('正規化為 B2');
     expect(guide).toContain('部分細項');
     expect(guide).toContain('40、40、60');

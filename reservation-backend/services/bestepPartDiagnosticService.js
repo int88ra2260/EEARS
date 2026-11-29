@@ -1,6 +1,7 @@
 'use strict';
 
 const { normalizeExamTypeCode } = require('../utils/englishTestExamType');
+const { applyHistoricalScoreRegistration } = require('../utils/bestepScoreRegistrationPolicy');
 
 const SKILLS = [
   { key: 'listening', code: 'L', label: '聽力', scoreField: 'listeningScore', levelField: 'listeningLevel', fullMarks: [40, 40, 60] },
@@ -13,7 +14,7 @@ const PART_LABELS = ['第一部分', '第二部分', '第三部分'];
 
 const COMPARISON_NOTE = '各部分滿分不同，弱項用達成率比較。這是各次考試或這批學生的描述，不能當成教學造成成績上升的證明。';
 const HISTORY_NOTE = '各次考試各自計算平均達成率。同一人可以出現在多次考試，人數不加總。總分為 0 且 CEFR 空白的列是未作答，不計入。沒有部分分數的列不計入。';
-const PRE_EXAM_NOTE = '母體是這學期報名成功、且有應考項目的學生。細項用他們最近一次更早的培力成績，不含本學期這一梯。只計算該生這次有報考的技能。';
+const PRE_EXAM_NOTE = '母體是這學期報名成功、且有應考項目的學生。115-1 之前，有成績的學生也算進母體。細項用他們最近一次更早的培力成績，不含本學期這一梯。只計算該生這次有報考的技能。';
 const APPROACHING_NOTE = '依該科自己的 CEFR 圈出 B1 與 B1+，看這一梯還沒到 B2 的人哪一部分較弱。更早匯入、加號已被拿掉的列會落在 B1，無法再拆成 B1+。未作答與沒有部分分數的列不計入。';
 
 const PART_SCORE_ATTRIBUTES = SKILLS.flatMap((skill) => [
@@ -310,7 +311,7 @@ function buildPartDiagnostics({ semester, registrations = [], scores = [] } = {}
   return {
     comparisonNote: COMPARISON_NOTE,
     history: buildHistory(scores),
-    preExam: buildPreExam(semester, registrations, scores),
+    preExam: buildPreExam(semester, applyHistoricalScoreRegistration(registrations, scores), scores),
     approachingB2: buildApproaching(semester, scores),
   };
 }
