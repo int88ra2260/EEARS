@@ -216,9 +216,32 @@ describe('buildBestepAnalyticsExtension', () => {
     expect(result.scores.skills.listening.withScore).toBe(1);
     expect(result.scores.skills.listening.denominator).toBe(1);
     expect(result.scores.skills.listening.cefr.missing).toBe(1);
+    expect(result.scores.skills.listening.cefr.belowA1).toBe(0);
     expect(result.scores.skills.listening.b2LevelCount).toBe(0);
     expect(result.scores.skills.listening.b2OrAboveCount).toBe(0);
     expect(result.scores.cefrResolutionNote).toMatch(/不能還原/);
+  });
+
+  it('labels a zero score without CEFR as 未達A1 and keeps it out of B2', () => {
+    const result = buildBestepAnalyticsExtension({
+      semester: '114-2',
+      registrations: [
+        registration({ studentId: 'ZERO' }),
+        registration({ studentId: 'A1S' }),
+      ],
+      scores: [
+        score({ studentId: 'ZERO', listeningScore: 0, listeningLevel: '' }),
+        score({ studentId: 'A1S', listeningScore: 0, listeningLevel: 'A1' }),
+      ],
+    });
+    const listening = result.scores.skills.listening;
+
+    expect(listening.cefr.belowA1).toBe(1);
+    expect(listening.cefr.missing).toBe(0);
+    expect(listening.cefr.A1).toBe(1);
+    expect(listening.denominator).toBe(2);
+    expect(listening.b2OrAboveCount).toBe(0);
+    expect(JSON.stringify(listening)).not.toMatch(/ZERO|A1S/);
   });
 
   it('does not merge two raw student ids that fold to the same key', () => {
@@ -362,14 +385,14 @@ describe('buildSittingB2Rates', () => {
   it('keeps each sitting on its own denominator and counts C1 toward B2 or above', () => {
     const result = buildSittingB2Rates(
       [
-        registration({ studentId: 'S1', semester: '114-2' }),
-        registration({ studentId: 'S2', semester: '114-2' }),
+        registration({ studentId: 'S1', semester: '112-2' }),
+        registration({ studentId: 'S2', semester: '112-2' }),
         registration({ studentId: 'S1', semester: '113-2' }),
         registration({ studentId: 'S3', semester: '114-1' }),
       ],
       [
-        score({ studentId: 'S1', semester: '114-2', listeningScore: 80, listeningLevel: 'B2' }),
-        score({ studentId: 'S2', semester: '114-2', listeningScore: 10, listeningLevel: 'A1' }),
+        score({ studentId: 'S1', semester: '112-2', listeningScore: 80, listeningLevel: 'B2' }),
+        score({ studentId: 'S2', semester: '112-2', listeningScore: 10, listeningLevel: 'A1' }),
         score({ studentId: 'S1', semester: '113-2', listeningScore: 90, listeningLevel: 'C1' }),
         score({ studentId: 'S3', semester: '114-1', listeningScore: 40, listeningLevel: 'B1' }),
       ],
@@ -377,15 +400,15 @@ describe('buildSittingB2Rates', () => {
 
     expect(result.sumsPeople).toBe(false);
     expect(result.note).toBe(SITTING_B2_NOTE);
-    expect(result.sittings.map((row) => row.semester)).toEqual(['113-2', '114-1', '114-2']);
+    expect(result.sittings.map((row) => row.semester)).toEqual(['112-2', '113-2', '114-1']);
     expect(result.sittings[0].skills.listening).toEqual({
-      label: '聽力', b2OrAboveCount: 1, b2LevelCount: 0, denominator: 1,
+      label: '聽力', b2OrAboveCount: 1, b2LevelCount: 1, denominator: 2,
     });
     expect(result.sittings[1].skills.listening).toEqual({
-      label: '聽力', b2OrAboveCount: 0, b2LevelCount: 0, denominator: 1,
+      label: '聽力', b2OrAboveCount: 1, b2LevelCount: 0, denominator: 1,
     });
     expect(result.sittings[2].skills.listening).toEqual({
-      label: '聽力', b2OrAboveCount: 1, b2LevelCount: 1, denominator: 2,
+      label: '聽力', b2OrAboveCount: 0, b2LevelCount: 0, denominator: 1,
     });
     expect(result.total).toBeUndefined();
     expect(JSON.stringify(result)).not.toMatch(/S1|S2|S3/);
@@ -407,8 +430,8 @@ describe('buildSittingB2Rates', () => {
 
   it('keeps a scored student without a level in that sitting denominator', () => {
     const result = buildSittingB2Rates(
-      [registration({ studentId: 'S5', semester: '114-2' })],
-      [score({ studentId: 'S5', semester: '114-2', listeningScore: 10, listeningLevel: '' })],
+      [registration({ studentId: 'S5', semester: '113-1' })],
+      [score({ studentId: 'S5', semester: '113-1', listeningScore: 10, listeningLevel: '' })],
     );
     const listening = result.sittings[0].skills.listening;
 
@@ -421,21 +444,21 @@ describe('buildSittingB2Rates', () => {
   it('does not let a case-folded collision in one sitting change another sitting', () => {
     const result = buildSittingB2Rates(
       [
-        registration({ studentId: 'Ab1', semester: '114-2' }),
-        registration({ studentId: 'aB1', semester: '114-2' }),
+        registration({ studentId: 'Ab1', semester: '113-1' }),
+        registration({ studentId: 'aB1', semester: '113-1' }),
         registration({ studentId: 'OK1', semester: '113-2' }),
       ],
       [
-        score({ studentId: 'Ab1', semester: '114-2', listeningScore: 80, listeningLevel: 'B2' }),
+        score({ studentId: 'Ab1', semester: '113-1', listeningScore: 80, listeningLevel: 'B2' }),
         score({ studentId: 'OK1', semester: '113-2', listeningScore: 80, listeningLevel: 'B2' }),
       ],
     );
 
-    expect(result.sittings[0].semester).toBe('113-2');
-    expect(result.sittings[0].skills.listening.b2OrAboveCount).toBe(1);
-    expect(result.sittings[0].skills.listening.denominator).toBe(1);
-    expect(result.sittings[1].skills.listening.denominator).toBe(0);
-    expect(result.sittings[1].skills.listening.b2OrAboveCount).toBe(0);
+    expect(result.sittings[0].semester).toBe('113-1');
+    expect(result.sittings[0].skills.listening.b2OrAboveCount).toBe(0);
+    expect(result.sittings[0].skills.listening.denominator).toBe(0);
+    expect(result.sittings[1].skills.listening.denominator).toBe(1);
+    expect(result.sittings[1].skills.listening.b2OrAboveCount).toBe(1);
     expect(JSON.stringify(result)).not.toMatch(/Ab1|aB1|OK1/);
   });
 
@@ -473,6 +496,27 @@ describe('buildSittingB2Rates', () => {
     expect(current.skills.listening).toMatchObject({ b2OrAboveCount: 1, denominator: 1 });
     expect(current.skills.speaking.denominator).toBe(0);
     expect(JSON.stringify(result)).not.toMatch(/OLD1|NEW1|GHOST/);
+  });
+
+  it('uses 600 examinees as every 114-2 skill denominator', () => {
+    const result = buildSittingB2Rates(
+      [],
+      [score({
+        studentId: 'S1',
+        semester: '114-2',
+        listeningScore: 80,
+        listeningLevel: 'B2',
+        readingScore: 10,
+        readingLevel: 'A2',
+      })],
+    );
+    const sitting = result.sittings[0];
+
+    expect(sitting.semester).toBe('114-2');
+    expect(sitting.skills.listening).toMatchObject({ b2OrAboveCount: 1, denominator: 600 });
+    expect(sitting.skills.reading).toMatchObject({ b2OrAboveCount: 0, denominator: 600 });
+    expect(sitting.skills.speaking.denominator).toBe(600);
+    expect(sitting.skills.writing.denominator).toBe(600);
   });
 });
 

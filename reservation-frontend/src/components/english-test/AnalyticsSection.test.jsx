@@ -178,7 +178,7 @@ describe('AnalyticsSection registration view', () => {
   test('keeps cross-semester attendance totals out and compares score rates by sitting', () => {
     render(<AnalyticsSection {...readyProps} />);
     expect(screen.queryByRole('tab', { name: '歷年比較' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '歷年四項成績技能達成率' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '歷年四項成績技能B2達成率' })).toBeInTheDocument();
     expect(screen.getAllByText(/人數不加總/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('tab', { name: '報名概況' }));
     expect(screen.getByText(/各次考試的達 B2 以上在決策概況/)).toBeInTheDocument();
@@ -379,7 +379,7 @@ describe('AnalyticsSection decision overview', () => {
       />,
     );
 
-    expect(screen.getByRole('heading', { name: '歷年四項成績技能達成率' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '歷年四項成績技能B2達成率' })).toBeInTheDocument();
     expect(screen.getByTestId('sitting-b2-chart')).toHaveAttribute('data-chart', 'bar');
     expect(screen.queryByText(/改用折線/)).not.toBeInTheDocument();
   });
@@ -485,5 +485,82 @@ describe('AnalyticsSection decision overview', () => {
     expect(screen.getByText('41.0%（4 人）')).toBeInTheDocument();
     expect(screen.queryByText(/較弱/)).not.toBeInTheDocument();
     expect(screen.getByText('這是各次考試或這批學生的描述。')).toBeInTheDocument();
+  });
+
+  test('shows the four exam-factor comparisons for one sitting', () => {
+    render(
+      <AnalyticsSection
+        {...readyProps}
+        examFactors={{
+          status: 'ready',
+          note: '這是對照，不能當成這些因素造成成績高低的證明。',
+          minGroupSize: 5,
+          skills: {
+            listening: {
+              label: '聽力',
+              scoreMax: 140,
+              examineeCount: 8,
+              excludedUnanswered: 2,
+              meanScore: 96.5,
+              b2OrAboveCount: 3,
+              suppressed: false,
+              factors: {
+                priorLevel: {
+                  label: '先前同科成績',
+                  note: '分組用更早一次的 CEFR。',
+                  labeledCount: 5,
+                  unlabeledCount: 3,
+                  groups: [
+                    { key: 'B2', label: 'B2', count: 5, meanScore: 110, b2OrAboveCount: 3, suppressed: false },
+                    { key: 'none', label: '沒有先前同科成績', count: 3, meanScore: null, b2OrAboveCount: null, suppressed: true },
+                  ],
+                },
+                grade: {
+                  label: '年級',
+                  note: '先用報名表。',
+                  labeledCount: 8,
+                  unlabeledCount: 0,
+                  groups: [
+                    { key: '二年級', label: '二年級', count: 8, meanScore: 96.5, b2OrAboveCount: 3, suppressed: false },
+                  ],
+                },
+                department: {
+                  label: '系所',
+                  note: '先用報名表。',
+                  labeledCount: 8,
+                  unlabeledCount: 0,
+                  groups: [
+                    { key: '化學系', label: '化學系', count: 8, meanScore: 96.5, b2OrAboveCount: 3, suppressed: false },
+                  ],
+                },
+                course: {
+                  status: 'ready',
+                  label: '當學期修課',
+                  note: '有修課不是退選。',
+                  labeledCount: 8,
+                  unlabeledCount: 0,
+                  groups: [
+                    { key: '有修課', label: '有修課', count: 6, meanScore: 100, b2OrAboveCount: 3, suppressed: false },
+                    { key: '沒有修課', label: '沒有修課', count: 2, meanScore: null, b2OrAboveCount: null, suppressed: true },
+                  ],
+                },
+              },
+            },
+          },
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '考試特徵' }));
+    expect(screen.getByRole('heading', { name: '先前同科成績' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^B2\s/ })).toHaveTextContent('110.0');
+    expect(screen.getByRole('row', { name: /沒有先前同科成績/ })).toHaveTextContent('人數不足');
+    expect(screen.getByRole('heading', { name: '年級' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /二年級/ })).toHaveTextContent('96.5');
+    expect(screen.getByRole('heading', { name: '系所' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /化學系/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '當學期修課' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^有修課\s/ })).toHaveTextContent('100.0');
+    expect(screen.getByText(/不能當成這些因素造成成績高低的證明/)).toBeInTheDocument();
   });
 });

@@ -1451,24 +1451,44 @@ async function queryRegistrationGroupStats(columnName, { semester } = {}) {
   return { data, total };
 }
 
-async function listRegistrationAnalyticsSemesters() {
+const ANALYTICS_SEMESTER_TABLES = new Set(['bestep_exam_scores', 'bestep_attendance']);
+
+async function listDistinctSemesters(tableName) {
+  if (!ANALYTICS_SEMESTER_TABLES.has(tableName)) {
+    throw new Error('不支援的學期來源');
+  }
   const { sequelize } = require('../models');
   const rows = await sequelize.query(
-    `SELECT TRIM(semester) AS semester, COUNT(*) AS count
-     FROM english_test_registrations
+    `SELECT DISTINCT TRIM(semester) AS semester
+     FROM ${tableName}
      WHERE semester IS NOT NULL
        AND TRIM(semester) != ''
-       AND TRIM(semester) != 'null'
-     GROUP BY TRIM(semester)
-     ORDER BY semester DESC`,
+       AND TRIM(semester) != 'null'`,
     { type: QueryTypes.SELECT }
   );
-  return (rows || [])
-    .map((r) => ({
-      semester: String(r.semester || '').trim(),
-      count: Number(r.count) || 0,
-    }))
-    .filter((r) => r.semester);
+  return (rows || []).map((row) => row.semester);
+}
+
+async function listRegistrationAnalyticsSemesters() {
+  const { sequelize } = require('../models');
+  const { mergeAnalyticsSemesterRows } = require('../services/englishTestAnalyticsSemesters');
+  const [registrationRows, scoreSemesters, attendanceSemesters] = await Promise.all([
+    sequelize.query(
+      `SELECT TRIM(semester) AS semester, COUNT(*) AS count
+       FROM english_test_registrations
+       WHERE semester IS NOT NULL
+         AND TRIM(semester) != ''
+         AND TRIM(semester) != 'null'
+       GROUP BY TRIM(semester)`,
+      { type: QueryTypes.SELECT }
+    ),
+    listDistinctSemesters('bestep_exam_scores'),
+    listDistinctSemesters('bestep_attendance'),
+  ]);
+  return mergeAnalyticsSemesterRows(registrationRows, [
+    ...scoreSemesters,
+    ...attendanceSemesters,
+  ]);
 }
 
 // API: 取得報名表單 Q21（從何得知培力英檢 / infoSource）統計（相容舊前端）
@@ -1526,6 +1546,7 @@ router.get('/english-test/registrations/stats/analytics', ...englishRegViewAuth,
       scores: extension.scores,
       sittingB2Rates: extension.sittingB2Rates,
       partDiagnostics: extension.partDiagnostics,
+      examFactors: extension.examFactors,
     });
   } catch (error) {
     logger.error('英檢數據分析統計錯誤', error);

@@ -22,6 +22,7 @@ export function useEnglishTestAnalytics({ token, mainTab }) {
   const [scoreSummary, setScoreSummary] = useState(null);
   const [sittingB2Rates, setSittingB2Rates] = useState(null);
   const [partDiagnostics, setPartDiagnostics] = useState(null);
+  const [examFactors, setExamFactors] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState('');
   const hydratedRef = useRef(false);
@@ -48,6 +49,7 @@ export function useEnglishTestAnalytics({ token, mainTab }) {
       setScoreSummary(json.scores || null);
       setSittingB2Rates(json.sittingB2Rates || null);
       setPartDiagnostics(json.partDiagnostics || null);
+      setExamFactors(json.examFactors || null);
       if (!hydratedRef.current) {
         hydratedRef.current = true;
         const resolved =
@@ -69,6 +71,7 @@ export function useEnglishTestAnalytics({ token, mainTab }) {
       setScoreSummary(null);
       setSittingB2Rates(null);
       setPartDiagnostics(null);
+      setExamFactors(null);
       setRegistrationCountSeries([]);
       setAnalyticsError(e?.message || '載入統計失敗，請確認後端已重啟並包含數據分析 API');
     } finally {
@@ -96,6 +99,7 @@ export function useEnglishTestAnalytics({ token, mainTab }) {
     scoreSummary,
     sittingB2Rates,
     partDiagnostics,
+    examFactors,
     analyticsLoading,
     analyticsError,
     loadAnalyticsStats,

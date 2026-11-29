@@ -58,7 +58,7 @@ export default function EnglishTestManagement() {
     handleToggleRegistration, handleToggleRegistrationGroup, handleToggleRegistrationEdit,
   } = m.settings;
 
-  const { infoSourceStats, departmentStats, gradeStats, registrationSummary, attendanceSummary, scoreSummary, sittingB2Rates, partDiagnostics, analyticsLoading, analyticsError, semester, setSemester, availableSemesters, semesterCounts, registrationCountSeries, activeSemester } = m.analytics;
+  const { infoSourceStats, departmentStats, gradeStats, registrationSummary, attendanceSummary, scoreSummary, sittingB2Rates, partDiagnostics, examFactors, analyticsLoading, analyticsError, semester, setSemester, availableSemesters, semesterCounts, registrationCountSeries, activeSemester } = m.analytics;
   const { handleExport, handleExportPhotos, exportingExcel, exportingPhotos } = m.exportOps;
   const {
     selectedRows, setSelectedRows, handleBulkApprove, handleBulkReject,
@@ -364,6 +364,7 @@ export default function EnglishTestManagement() {
           scores={scoreSummary}
           sittingB2Rates={sittingB2Rates}
           partDiagnostics={partDiagnostics}
+          examFactors={examFactors}
         />
       )}
 

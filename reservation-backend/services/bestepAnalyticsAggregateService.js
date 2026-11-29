@@ -20,13 +20,16 @@ const SCORE_SKILLS = [
 ];
 
 const PRESENT_LABEL = '匯入紀錄標示出席，來源尚待確認';
-const SITTING_B2_NOTE = '各次考試各自計算。達 B2 以上是 B2、B2+、C1、C1+、C2、C2+。分母是該次、該技能有成績的人數。人數不加總。同一位學生可以出現在多次考試。115-1 之前，有成績的學生視為報名成功。115-1 起只計算報名成功。';
+const SITTING_B2_NOTE = '各次考試各自計算。達 B2 以上是 B2、B2+、C1、C1+、C2、C2+。分母是該次、該技能有成績的人數。人數不加總。同一位學生可以出現在多次考試。115-1 之前，有成績的學生視為報名成功。115-1 起只計算報名成功。114-2 聽力、閱讀、口說、寫作的分母都固定為 600：成績列共 654 人，其中有人只考聽讀或只考說寫，每一科應考是 600 人。';
+const SITTING_SKILL_DENOMINATOR = Object.freeze({
+  '114-2': 600,
+});
 const ATTENDANCE_LIMITS = {
   confirmedAttendance: false,
   presentMeaning: 'import_marked_unconfirmed',
   presentLabel: PRESENT_LABEL,
 };
-const CEFR_RESOLUTION_NOTE = '圖上是匯入後保存的等級。未達 A1 仍記成 A1。新匯入保留加號，B1 與 B1+、B2 與 B2+ 分開計算。B2+ 算達 B2 以上，不會變成 C1。更早已經拿掉加號的列不能還原。';
+const CEFR_RESOLUTION_NOTE = '圖上是匯入後保存的等級。0 分且沒有等級標成未達A1，代表有報考這一科但未出席或未作答，不併進 A1，也不算達 B2 以上。有分數但不是 0、又沒有等級的人仍標「有成績但沒有等級」。新匯入保留加號，B1 與 B1+、B2 與 B2+ 分開計算。B2+ 算達 B2 以上，不會變成 C1。更早已經拿掉加號的列不能還原。';
 
 function trimText(value) {
   if (value == null) return '';
@@ -117,7 +120,7 @@ function emptySkillAttendance(status) {
 function emptyCefrCounts() {
   return {
     A1: 0, 'A1+': 0, A2: 0, 'A2+': 0, B1: 0, 'B1+': 0, B2: 0, 'B2+': 0,
-    C1: 0, 'C1+': 0, C2: 0, 'C2+': 0, unrecognized: 0, missing: 0,
+    C1: 0, 'C1+': 0, C2: 0, 'C2+': 0, belowA1: 0, unrecognized: 0, missing: 0,
   };
 }
 
@@ -371,7 +374,9 @@ function buildScores(scoreRows, registrations, registrationCollisions, scoreColl
       if (parseStoredScore(row[skill.scoreField]) == null) return;
       withScore += 1;
       const level = trimText(row[skill.levelField]).toUpperCase();
-      if (!level) cefr.missing += 1;
+      const score = parseStoredScore(row[skill.scoreField]);
+      if (!level && score === 0) cefr.belowA1 += 1;
+      else if (!level) cefr.missing += 1;
       else if (CEFR_LEVELS.includes(level)) cefr[level] += 1;
       else cefr.unrecognized += 1;
     });
@@ -516,6 +521,7 @@ function buildSittingB2Rates(registrations = [], scores = []) {
       scores,
     });
     const imported = extension.scores.importStatus === 'imported';
+    const fixedDenominator = SITTING_SKILL_DENOMINATOR[semester];
     const skills = {};
     SCORE_SKILLS.forEach((skill) => {
       const row = extension.scores.skills[skill.key];
@@ -523,7 +529,7 @@ function buildSittingB2Rates(registrations = [], scores = []) {
         label: skill.label,
         b2OrAboveCount: imported ? row.b2OrAboveCount : null,
         b2LevelCount: imported ? row.b2LevelCount : null,
-        denominator: imported ? row.denominator : null,
+        denominator: imported ? (fixedDenominator ?? row.denominator) : null,
       };
     });
     return {
@@ -549,7 +555,7 @@ async function loadBestepAnalyticsExtension(semester) {
   } = require('../models');
   const requested = trimText(semester);
   const attributes = {
-    registration: ['studentId', 'semester', 'status', 'examType'],
+    registration: ['studentId', 'semester', 'status', 'examType', 'grade', 'department'],
     attendance: ['studentId', 'semester', 'examType', 'attended'],
     score: [
       'studentId', 'semester',
@@ -578,10 +584,16 @@ async function loadBestepAnalyticsExtension(semester) {
     scores: scopeAll ? [] : scores,
   });
   const { buildPartDiagnostics } = require('./bestepPartDiagnosticService');
+  const { loadExamFactors } = require('./bestepExamFactorService');
   return {
     ...extension,
     sittingB2Rates: buildSittingB2Rates(registrations, scores),
     partDiagnostics: buildPartDiagnostics({
+      semester: scopeAll ? 'all' : requested,
+      registrations,
+      scores,
+    }),
+    examFactors: await loadExamFactors({
       semester: scopeAll ? 'all' : requested,
       registrations,
       scores,

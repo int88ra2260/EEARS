@@ -236,6 +236,11 @@
   white-space: nowrap;
 }
 
+.et-analytics-factor-table th:first-child,
+.et-analytics-factor-table td:first-child {
+  white-space: normal;
+}
+
 .et-analytics-definition {
   margin-top: 0.9rem;
   font-size: 0.86rem;

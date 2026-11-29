@@ -44,6 +44,7 @@ const UNREADABLE_SERIES = {
 };
 
 const CEFR_SERIES = [
+  { key: 'belowA1', label: '未達A1', fill: '#e7eef6', optional: true },
   { key: 'A1', label: 'A1', fill: '#d6e2f0' },
   { key: 'A1+', label: 'A1+', fill: '#c5d4e8', optional: true },
   { key: 'A2', label: 'A2', fill: '#a9c6e2' },
@@ -483,7 +484,7 @@ export default function AnalyticsDecisionCharts({
             {scoresImported ? (
               <>
                 <p className="et-analytics-unit">
-                  每一條是 100%，分母是該技能有成績的人。達 B2 以上是 B2、B2+、C1、C1+、C2、C2+。有成績但沒有等級的人留在分母。
+                  每一條是 100%，分母是該技能有成績的人。達 B2 以上是 B2、B2+、C1、C1+、C2、C2+。0 分且沒有等級標成未達A1，仍留在分母。有分數但不是 0、又沒有等級的人也留在分母。
                 </p>
                 {scoreRows.length > 0 ? (
                   <>
@@ -520,7 +521,7 @@ export default function AnalyticsDecisionCharts({
       <section className="et-analytics-panel" aria-labelledby="decision-sitting-title">
         <div className="et-analytics-panel-head">
           <div>
-            <h3 id="decision-sitting-title">歷年四項成績技能達成率</h3>
+            <h3 id="decision-sitting-title">歷年四項成績技能B2達成率</h3>
             <p>
               {sittingB2Rates?.note || '各次考試各自計算。人數不加總。同一位學生可以出現在多次考試。'}
               {' '}這張圖不跟著「全部學期」停用，因為每一次都用自己的分母。

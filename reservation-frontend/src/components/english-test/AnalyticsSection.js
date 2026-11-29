@@ -22,6 +22,7 @@ import {
 } from '../charts';
 import AnalyticsDecisionCharts from './AnalyticsDecisionCharts';
 import BestepPartDiagnostics from './BestepPartDiagnostics';
+import BestepExamFactors from './BestepExamFactors';
 import './AnalyticsSection.css';
 
 const TOPICS = [
@@ -30,6 +31,7 @@ const TOPICS = [
   { id: 'attendance', label: '出席紀錄' },
   { id: 'skills', label: '四技能成績' },
   { id: 'parts', label: '部分細項' },
+  { id: 'factors', label: '考試特徵' },
 ];
 
 const ATTENDANCE_SKILLS = [
@@ -47,6 +49,7 @@ const SCORE_SKILLS = [
 ];
 
 const CEFR_LABELS = [
+  ['belowA1', '未達A1'],
   ['A1', 'A1'],
   ['A1+', 'A1+'],
   ['A2', 'A2'],
@@ -264,6 +267,7 @@ export default function AnalyticsSection({
   scores = null,
   sittingB2Rates = null,
   partDiagnostics = null,
+  examFactors = null,
 }) {
   const [topic, setTopic] = useState('overview');
   const [slice, setSlice] = useState('grade');
@@ -394,7 +398,7 @@ export default function AnalyticsSection({
   const scoreRows = scoresImported && selectedScore?.cefr ? [
     ...CEFR_LABELS
       .filter(([key]) => !key.endsWith('+') || (finiteCount(selectedScore.cefr[key]) || 0) > 0)
-      .map(([key, label]) => ({ label, count: finiteCount(selectedScore.cefr[key]) })),
+      .map(([key, label]) => ({ label, count: finiteCount(selectedScore.cefr[key]) || 0 })),
     { label: '有成績但沒有等級', count: finiteCount(selectedScore.cefr.missing) },
     { label: '無法辨識的等級', count: finiteCount(selectedScore.cefr.unrecognized) },
   ] : [];
@@ -408,7 +412,7 @@ export default function AnalyticsSection({
         <div>
           <h2 id="et-analytics-title" className="et-analytics-title">培力英檢數據分析</h2>
           <p className="et-analytics-purpose">
-            先看這一次考試的年級組成、四技能匯入狀態和等級，再並排各次考試的達 B2 以上。報名、出席匯入、成績是三份母體，人數不加總。
+            先看這一次考試的年級組成、四技能匯入狀態和等級，再並排各次考試的達 B2 以上。考試特徵再依先前同科成績、年級、系所和當學期修課對照。報名、出席匯入、成績是三份母體，人數不加總。
           </p>
         </div>
         <div className="et-analytics-filter">
@@ -465,6 +469,10 @@ export default function AnalyticsSection({
 
       {topic === 'parts' && !loading && !error ? (
         <BestepPartDiagnostics partDiagnostics={partDiagnostics} semester={selectValue} />
+      ) : null}
+
+      {topic === 'factors' && !loading && !error ? (
+        <BestepExamFactors examFactors={examFactors} />
       ) : null}
 
       {topic === 'registration' && !loading && !error && !showWorkbench ? (
@@ -718,7 +726,7 @@ export default function AnalyticsSection({
                 <div>
                   <dt>達 B2 以上</dt>
                   <dd className="et-analytics-ratio">{formatB2Ratio(selectedScore?.b2OrAboveCount, selectedScore?.denominator)}</dd>
-                  <p>分子是 B2、B2+、C1、C1+、C2、C2+。分母是這項技能有成績的人數，含有分數但沒有等級者。</p>
+                  <p>分子是 B2、B2+、C1、C1+、C2、C2+。分母是這項技能有成績的人數。0 分且沒有等級標成未達A1，仍算在分母。</p>
                 </div>
               </dl>
               <div className="et-analytics-panel">
@@ -733,7 +741,7 @@ export default function AnalyticsSection({
                   </div>
                 </div>
                 <p className="et-analytics-unit">
-                  單位：人。其中等級正好是 B2 的有 {formatPeople(selectedScore?.b2LevelCount)} 人。有成績但沒有等級的人留在分母，不會被挪去其他技能。
+                  單位：人。其中等級正好是 B2 的有 {formatPeople(selectedScore?.b2LevelCount)} 人。0 分且沒有等級標成未達A1。有分數但不是 0、又沒有等級的人標成「有成績但沒有等級」。這兩種都留在分母。
                 </p>
                 {scoreRows.length > 0 && scoreView === 'chart' ? (
                   <RegistrationChart
