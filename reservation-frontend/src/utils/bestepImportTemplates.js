@@ -1,5 +1,93 @@
 import * as XLSX from 'xlsx';
 
+const PART_SPECS = [
+  ['listening', '聽力', [40, 40, 60]],
+  ['reading', '閱讀', [20, 60, 60]],
+  ['speaking', '口說', [80, 130, 150]],
+  ['writing', '寫作', [80, 130, 150]],
+];
+const PART_NUMERALS = ['一', '二', '三'];
+
+function percent(score, max) {
+  return Math.round((score / max) * 10) / 10;
+}
+
+function skillCells(level, parts, marks) {
+  const total = parts.reduce((sum, value) => sum + value, 0);
+  const full = marks.reduce((sum, value) => sum + value, 0);
+  const cells = [total, level, percent(total, full)];
+  parts.forEach((score, index) => {
+    cells.push(score, percent(score, marks[index]));
+  });
+  return { total, cells };
+}
+
+/**
+ * 培力英檢成績匯入範例列。表頭對齊 bestepImportService FIELD_MAPPINGS.scores。
+ */
+export function buildBestepScoreTemplateSheets() {
+  const header = ['學號', '姓名'];
+  PART_SPECS.forEach(([, label]) => {
+    header.push(`${label}分數`, `${label}等級`, `${label}達成率`);
+    PART_NUMERALS.forEach((numeral) => {
+      header.push(`${label}第${numeral}部分分數`, `${label}第${numeral}部分達成率`);
+    });
+  });
+  header.push('總分');
+
+  const examples = [
+    {
+      studentId: 'B123456789',
+      name: '王小明',
+      levels: ['B2+', 'B2', 'B2', 'C1'],
+      parts: [[38, 36, 54], [18, 48, 46], [65, 105, 110], [72, 118, 130]],
+    },
+    {
+      studentId: 'B123456790',
+      name: '陳小華',
+      levels: ['B1+', 'B1', 'A2', 'B2'],
+      parts: [[30, 28, 37], [14, 40, 34], [0, 0, 0], [60, 90, 100]],
+    },
+    {
+      studentId: 'B123456791',
+      name: '李大文',
+      levels: ['B2', 'B2', 'B2', 'B2'],
+      parts: [[36, 34, 50], [17, 50, 48], [70, 110, 120], [70, 115, 125]],
+    },
+  ];
+
+  const rows = examples.map((example) => {
+    const cells = [example.studentId, example.name];
+    let grandTotal = 0;
+    example.parts.forEach((parts, index) => {
+      const skill = skillCells(example.levels[index], parts, PART_SPECS[index][2]);
+      grandTotal += skill.total;
+      cells.push(...skill.cells);
+    });
+    cells.push(grandTotal);
+    return cells;
+  });
+
+  const guideRows = [
+    ['填寫說明'],
+    ['1) 學期於匯入頁面選擇，不要寫在 Excel'],
+    ['2) 僅「報名成功」的學號會寫入；請先在培力英檢管理完成審核'],
+    ['3) 分數範圍：聽力/閱讀 0–140；口說/寫作 0–360（0 分為有效分數）'],
+    ['4) CEFR 等級可為 A1、A1+、A2、A2+、B1、B1+、B2、B2+、C1、C1+、C2、C2+。加號會保留，B2+ 不會變成 B2 或 C1。未達 A1 會記成 A1'],
+    ['5) 各科可附達成率與三部分分數、達成率。聽力滿分 40、40、60；閱讀 20、60、60；口說與寫作各 80、130、150'],
+    ['6) 三部分分數都填時，總和須與該科分數相差不超過 1。部分達成率為 0–100，可省略'],
+    ['7) 沒有三部分欄位的舊格式仍可匯入，但分析頁的「部分細項」不會有各部分弱項'],
+    ['8) 總分可省略；四科分數齊全時系統自動加總。若填寫總分，須與四科加總相差不超過 1 分'],
+    ['9) 系統會自動計算整體等級（取最低項）與達標狀態（四科皆達 B2 以上，B2+ 算達標）'],
+    [''],
+    ['官方成績單表頭亦支援（擇一即可）：'],
+    ['  考生姓名、聽力總分、聽力CEFR級數、聽力達成率、聽力第一部分分數、聽力第一部分達成率'],
+    ['  閱讀、口說、寫作同樣可用「總分」「CEFR級數」與「第幾部分分數／達成率」；「部份」與「部分」皆可'],
+  ];
+
+  return { header, rows, guideRows };
+}
+
 function downloadWorkbook(workbook, filename) {
   XLSX.writeFile(workbook, filename);
 }
@@ -8,45 +96,12 @@ function downloadWorkbook(workbook, filename) {
  * 培力英檢成績匯入範例（表頭與 bestepImportService FIELD_MAPPINGS.scores 對齊）
  */
 export function downloadBestepScoreTemplate() {
+  const { header, rows, guideRows } = buildBestepScoreTemplateSheets();
   const wb = XLSX.utils.book_new();
-  const header = [[
-    '學號',
-    '姓名',
-    '聽力分數',
-    '閱讀分數',
-    '口說分數',
-    '寫作分數',
-    '聽力等級',
-    '閱讀等級',
-    '口說等級',
-    '寫作等級',
-    '總分',
-  ]];
-  const rows = [
-    ['B123456789', '王小明', 128, 112, 280, 320, 'B2+', 'B2', 'B2', 'C1', 840],
-    ['B123456790', '陳小華', 95, 88, 0, 250, 'B1', 'B1', 'A2', 'B2', 433],
-    ['B123456791', '李大文', 120, 115, 300, 310, 'B2', 'B2', 'B2', 'B2', 845],
-  ];
-  const sheetData = XLSX.utils.aoa_to_sheet([...header, ...rows]);
+  const sheetData = XLSX.utils.aoa_to_sheet([header, ...rows]);
   XLSX.utils.book_append_sheet(wb, sheetData, '成績範例');
-
-  const guideRows = [
-    ['填寫說明'],
-    ['1) 學期於匯入頁面選擇，不要寫在 Excel'],
-    ['2) 僅「報名成功」的學號會寫入；請先在培力英檢管理完成審核'],
-    ['3) 分數範圍：聽力/閱讀 0–140；口說/寫作 0–360（0 分為有效分數）'],
-    ['4) CEFR 等級：A1、A2、B1、B2、C1、C2；B2+ 會正規化為 B2'],
-    ['5) 總分可省略；四科分數齊全時系統自動加總'],
-    ['6) 若填寫總分，須與四科加總相差不超過 1 分'],
-    ['7) 系統會自動計算整體等級（取最低項）與達標狀態（四科皆 ≥ B2）'],
-    [''],
-    ['官方成績單表頭亦支援（擇一即可）：'],
-    ['  考生姓名、聽力總分、聽力CEFR級數、閱讀總分、閱讀CEFR級數'],
-    ['  口說總分、口說CEFR級數、寫作總分、寫作CEFR級數'],
-  ];
   const guide = XLSX.utils.aoa_to_sheet(guideRows);
   XLSX.utils.book_append_sheet(wb, guide, '填寫說明');
-
   downloadWorkbook(wb, '培力英檢成績匯入範例.xlsx');
 }
 
