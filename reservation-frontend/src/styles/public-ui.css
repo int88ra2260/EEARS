@@ -84,6 +84,19 @@
   overflow-x: clip;
 }
 
+.public-site.public-site--map.app-main {
+  max-width: none;
+  width: 100%;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #d5e4ef;
+}
+
 .public-site.public-site--about.app-main {
   max-width: none;
   width: 100%;

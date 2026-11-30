@@ -28,6 +28,21 @@ export default function PublicLayout({ children, homeBanner = null }) {
   const isMapPractice = pagePath === '/playground/3d-map';
   const isFullBleed = isHome || isHomeTest || isAbout;
 
+  if (isMapPractice) {
+    return (
+      <>
+        <VisitInsightTracker />
+        <main
+          id="main-content"
+          className="app-main public-site public-site--map"
+          tabIndex={-1}
+        >
+          {children}
+        </main>
+      </>
+    );
+  }
+
   if (!isPublic) {
     return (
       <main
@@ -57,7 +72,7 @@ export default function PublicLayout({ children, homeBanner = null }) {
                 : ' public-site--home'
               : ' public-site--about'
             : ' container mt-3 mb-4'
-        }${isLeadersTeam ? ' public-site--leaders' : ''}${isWideCatalog || isMapPractice ? ' public-site--wide' : ''}`}
+        }${isLeadersTeam ? ' public-site--leaders' : ''}${isWideCatalog ? ' public-site--wide' : ''}`}
         style={{ flex: '1 1 auto' }}
         tabIndex={-1}
       >
