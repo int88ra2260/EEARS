@@ -3,7 +3,7 @@
   EEARS production deploy: build SPA, sync to backend/build, restart Node via PM2, health-check.
 
 .DESCRIPTION
-  Canonical Windows ops entry for frontend + backend publish under IIS → Node.
+  Canonical Windows ops entry for frontend + backend publish under IIS to Node.
 
 .PARAMETER SkipInstall
   Skip npm ci in frontend (and backend when -InstallBackendDeps).
@@ -82,7 +82,7 @@ else {
   Write-EearsStep 'SkipBuild: using existing frontend build' -Level WARN
 }
 
-Write-EearsStep 'Sync SPA → reservation-backend/build' -Level STEP
+Write-EearsStep 'Sync SPA to reservation-backend/build' -Level STEP
 Sync-EearsFrontendBuild -SourceBuildDir $sourceBuild -TargetBuildDir $targetBuild
 
 if ($InstallBackendDeps) {

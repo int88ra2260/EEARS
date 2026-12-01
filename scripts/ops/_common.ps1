@@ -140,7 +140,7 @@ function Get-EearsPm2AppStatus {
     return $null
   }
 
-  # Avoid ConvertFrom-Json on `pm2 jlist` — Windows PowerShell rejects duplicate keys.
+  # Avoid ConvertFrom-Json on `pm2 jlist`. Windows PowerShell rejects duplicate keys.
   $prevEap = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   try {
