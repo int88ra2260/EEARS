@@ -1005,6 +1005,8 @@ module.exports = {
   CONTRACT_VERSION,
   getLearningAnalyticsOverview,
   listOverviewStudents,
+  bestRawScoreExam,
+  examIsB2,
   buildAbilitySummary,
   buildDepartmentB2,
   buildCoverage,

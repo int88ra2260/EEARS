@@ -58,6 +58,16 @@ const students = [
   },
 ];
 
+const exams = [
+  { studentId: 'b2', skill: 'listening', rawScore: 40, cefrLevel: 'A2', status: 'valid' },
+  { studentId: 'b2', skill: 'listening', rawScore: 80, cefrLevel: 'B2', status: 'valid' },
+  { studentId: 'b2', skill: 'reading', rawScore: 70, cefrLevel: 'B1', status: 'valid' },
+  { studentId: 'b2', skill: 'speaking', rawScore: 90, cefrLevel: 'C1', status: 'valid' },
+  { studentId: 'below', skill: 'writing', rawScore: 88, cefrLevel: 'B2', status: 'valid' },
+  { studentId: 'none', skill: 'listening', rawScore: 99, cefrLevel: 'C2', instrument: 'GSAT', status: 'valid' },
+  { studentId: 'ee', skill: 'listening', rawScore: 10, cefrLevel: 'A1', excludeFlag: true, status: 'valid' },
+];
+
 function columnValues(sheet, header) {
   const headers = sheet.getRow(1).values.slice(1);
   const index = headers.indexOf(header);
@@ -76,7 +86,7 @@ describe('department exam roster export', () => {
 
     const names = new Map([['B2', '林同學'], ['NONE', '陳同學']]);
     const grades = new Map([['NONE', '2'], ['EE', '大三']]);
-    const groups = groupDepartmentRosters(students, { names, grades });
+    const groups = groupDepartmentRosters(students, { names, grades, exams });
 
     expect(groups.map((group) => group.department)).toEqual(['外文系', '電機系']);
     const foreign = groups[0];
@@ -94,7 +104,21 @@ describe('department exam roster export', () => {
       studentName: '林同學',
       bestCefr: 'B2',
       lastExamDate: '2026-03-01',
+      聽力原始分: 80,
+      '聽力 CEFR': 'B2',
+      閱讀原始分: 70,
+      '閱讀 CEFR': 'B1',
+      口說原始分: 90,
+      '口說 CEFR': 'C1',
+      寫作原始分: '',
+      '寫作 CEFR': '',
     })]);
+    expect(foreign.skillB2).toEqual({
+      listening: 1,
+      reading: 0,
+      speaking: 1,
+      writing: 1,
+    });
     expect(foreign.flaggedB2WithoutExam).toBe(1);
     expect(foreign.noExam.length + foreign.belowB2.length + foreign.b2Plus.length).toBe(4);
     expect(groups[1].belowB2[0]).toEqual(expect.objectContaining({
@@ -109,6 +133,7 @@ describe('department exam roster export', () => {
       students,
       names: new Map([['B2', '林同學']]),
       grades: new Map(),
+      exams,
       snapshotVersion: 'synth/1',
       gradeSemester: '114-2',
       filters: { college: '文學院' },
@@ -121,7 +146,11 @@ describe('department exam roster export', () => {
     expect(archived.buffer.includes(Buffer.from('外文系.xlsx'))).toBe(true);
     expect(archived.buffer.includes(Buffer.from('電機系.xlsx'))).toBe(true);
 
-    const groups = groupDepartmentRosters(students, { names: new Map([['B2', '林同學']]), grades: new Map() });
+    const groups = groupDepartmentRosters(students, {
+      names: new Map([['B2', '林同學']]),
+      grades: new Map(),
+      exams,
+    });
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(await buildDepartmentWorkbook(groups[0], {
       snapshotVersion: 'synth/1',
@@ -137,8 +166,35 @@ describe('department exam roster export', () => {
     expect(columnValues(workbook.getWorksheet('沒有英檢成績'), '學號')).toEqual(['flagged', 'none']);
     expect(columnValues(workbook.getWorksheet('有成績未達B2'), '目前最佳 CEFR')).toEqual(['B1']);
     expect(columnValues(workbook.getWorksheet('有成績B2以上'), '學號')).toEqual(['b2']);
+    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '聽力原始分')).toEqual([80]);
+    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '聽力 CEFR')).toEqual(['B2']);
+    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '寫作 CEFR')).toEqual(['']);
+    expect(workbook.getWorksheet('有成績未達B2').getRow(1).values).not.toContain('聽力原始分');
     const notes = columnValues(workbook.getWorksheet('說明'), '內容');
-    expect(notes).toEqual(expect.arrayContaining(['外文系', 'synth/1', '文學院', 4, 2, 1, 1]));
+    const noteKeys = columnValues(workbook.getWorksheet('說明'), '項目');
+    expect(noteKeys).toEqual(expect.arrayContaining([
+      '聽力達 B2 以上',
+      '聽力未達 B2',
+      '閱讀達 B2 以上',
+      '閱讀未達 B2',
+      '口說達 B2 以上',
+      '口說未達 B2',
+      '寫作達 B2 以上',
+      '寫作未達 B2',
+    ]));
+    expect(notes).toEqual(expect.arrayContaining([
+      '外文系',
+      'synth/1',
+      '文學院',
+      4,
+      2,
+      1,
+      1,
+      '1 人，25%',
+      '3 人，75%',
+      '0 人，0%',
+      '4 人，100%',
+    ]));
   });
 
   it('refuses an empty roster', async () => {
