@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Canvas } from '@react-three/fiber';
 import { Html, OrbitControls, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
+import { buildingLook } from './mapPracticeBuildingLooks';
 import MAP_PRACTICE_BUILDINGS from './mapPracticeBuildings';
 import MAP_PRACTICE_COVER from './mapPracticeCover';
 import { MAP_PRACTICE_PLANTS, MAP_PRACTICE_ROADS } from './mapPracticeDressing';
@@ -23,15 +24,13 @@ function campusFocus(buildings) {
 const CAMPUS_FOCUS = campusFocus(MAP_PRACTICE_BUILDINGS);
 const CAMPUS_FOCUS_HEIGHT = sampleGroundHeight(CAMPUS_FOCUS[0], CAMPUS_FOCUS[1]);
 const CAMPUS_COLOR = '#e7e1d6';
-const CONTEXT_COLOR = '#b7b1a4';
 
 function isContextBuilding(building) {
   return building.role === 'context';
 }
 
 function massingHeight(building) {
-  if (!isContextBuilding(building)) return building.size[1];
-  return Math.min(building.size[1] * 0.35, 0.48);
+  return buildingLook(building).height;
 }
 
 const COVER_RANK = { forest: 1, scrub: 2, grass: 3, beach: 4, water: 5 };
@@ -218,27 +217,235 @@ function usePointerTarget(onSelect, id) {
   return [hovered, pointerProps];
 }
 
+function makeCanvasTexture(width, height, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  paint(canvas.getContext('2d'), width, height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+const surfaceTextures = {};
+
+function paintFacade(context, look) {
+  const { wall, band, frame, glass, layout } = look;
+  context.fillStyle = wall;
+  context.fillRect(0, 0, 96, 128);
+  if (layout === 'ribbon') {
+    context.fillStyle = band;
+    context.fillRect(0, 108, 96, 20);
+    context.fillStyle = frame;
+    context.fillRect(4, 36, 88, 62);
+    context.fillStyle = glass;
+    context.fillRect(8, 40, 80, 54);
+    context.fillStyle = frame;
+    for (let x = 24; x < 90; x += 22) context.fillRect(x, 40, 2, 54);
+    return;
+  }
+  if (layout === 'curtain') {
+    context.fillStyle = glass;
+    context.fillRect(0, 8, 96, 96);
+    context.fillStyle = band;
+    context.fillRect(0, 104, 96, 24);
+    context.fillStyle = frame;
+    for (let x = 16; x < 96; x += 16) context.fillRect(x, 8, 2, 96);
+    return;
+  }
+  if (layout === 'dorm') {
+    context.fillStyle = band;
+    context.fillRect(0, 92, 96, 36);
+    context.fillStyle = frame;
+    context.fillRect(14, 18, 22, 28);
+    context.fillRect(60, 18, 22, 28);
+    context.fillStyle = glass;
+    context.fillRect(17, 21, 16, 22);
+    context.fillRect(63, 21, 16, 22);
+    return;
+  }
+  if (layout === 'clerestory') {
+    context.fillStyle = frame;
+    context.fillRect(8, 16, 80, 28);
+    context.fillStyle = glass;
+    context.fillRect(12, 20, 72, 20);
+    context.fillStyle = band;
+    context.fillRect(0, 108, 96, 20);
+    return;
+  }
+  if (layout === 'corrugated') {
+    context.strokeStyle = band;
+    context.lineWidth = 2;
+    for (let x = 6; x < 96; x += 8) {
+      context.beginPath();
+      context.moveTo(x, 0);
+      context.lineTo(x, 128);
+      context.stroke();
+    }
+    return;
+  }
+  if (layout === 'container') {
+    context.fillStyle = band;
+    context.fillRect(0, 0, 96, 36);
+    context.fillStyle = frame;
+    context.fillRect(0, 36, 96, 40);
+    context.fillStyle = wall;
+    context.fillRect(0, 76, 96, 52);
+    context.strokeStyle = '#8d877c';
+    context.lineWidth = 1;
+    for (let y = 6; y < 128; y += 6) {
+      context.beginPath();
+      context.moveTo(0, y);
+      context.lineTo(96, y);
+      context.stroke();
+    }
+    return;
+  }
+  if (layout === 'tall') {
+    context.fillStyle = band;
+    context.fillRect(0, 112, 96, 16);
+    context.fillStyle = frame;
+    context.fillRect(22, 12, 52, 92);
+    context.fillStyle = glass;
+    context.fillRect(28, 18, 40, 80);
+    context.fillStyle = frame;
+    context.fillRect(46, 18, 3, 80);
+    return;
+  }
+  if (layout === 'shop') {
+    context.fillStyle = band;
+    context.fillRect(0, 8, 96, 22);
+    context.fillStyle = glass;
+    context.fillRect(10, 40, 76, 58);
+    return;
+  }
+  if (layout === 'blank') {
+    context.fillStyle = band;
+    context.fillRect(0, 108, 96, 20);
+    context.fillStyle = frame;
+    context.fillRect(38, 48, 20, 52);
+    return;
+  }
+  const windowWidth = layout === 'narrow' ? 36 : 52;
+  const windowX = (96 - windowWidth) / 2;
+  context.fillStyle = band;
+  context.fillRect(0, 110, 96, 18);
+  context.fillStyle = frame;
+  context.fillRect(windowX - 4, 22, windowWidth + 8, 78);
+  context.fillStyle = glass;
+  context.fillRect(windowX, 28, windowWidth, 66);
+  context.fillStyle = frame;
+  context.fillRect(46, 28, 3, 66);
+}
+
+function facadeTexture(look) {
+  const key = look.layout + look.wall;
+  if (!surfaceTextures[key]) {
+    surfaceTextures[key] = makeCanvasTexture(96, 128, (context) => paintFacade(context, look));
+  }
+  return surfaceTextures[key];
+}
+
+function roofTexture(look) {
+  const key = `roof-${look.roof}-${look.layout}`;
+  if (surfaceTextures[key]) return surfaceTextures[key];
+  surfaceTextures[key] = makeCanvasTexture(128, 128, (context) => {
+    context.fillStyle = look.roof;
+    context.fillRect(0, 0, 128, 128);
+    if (look.layout === 'villa' || look.layout === 'container' || look.layout === 'shop') return;
+    context.strokeStyle = look.band;
+    context.lineWidth = 2;
+    const step = look.layout === 'corrugated' ? 8 : 32;
+    for (let line = step; line < 128; line += step) {
+      context.beginPath();
+      context.moveTo(line, 0);
+      context.lineTo(line, 128);
+      context.stroke();
+      if (look.layout !== 'corrugated') {
+        context.beginPath();
+        context.moveTo(0, line);
+        context.lineTo(128, line);
+        context.stroke();
+      }
+    }
+  });
+  return surfaceTextures[key];
+}
+
+function facadeUv(bay, floor) {
+  return {
+    generateTopUV(geometry, vertices, indexA, indexB, indexC) {
+      const point = (index) => new THREE.Vector2(vertices[index * 3], vertices[index * 3 + 1]);
+      return [point(indexA), point(indexB), point(indexC)];
+    },
+    generateSideWallUV(geometry, vertices, indexA, indexB, indexC, indexD) {
+      const coord = (index) => ({
+        x: vertices[index * 3],
+        y: vertices[index * 3 + 1],
+        z: vertices[index * 3 + 2],
+      });
+      const a = coord(indexA);
+      const b = coord(indexB);
+      const c = coord(indexC);
+      const d = coord(indexD);
+      const edge = Math.hypot(b.x - a.x, b.y - a.y);
+      return [
+        new THREE.Vector2(0, a.z / floor),
+        new THREE.Vector2(edge / bay, b.z / floor),
+        new THREE.Vector2(edge / bay, c.z / floor),
+        new THREE.Vector2(0, d.z / floor),
+      ];
+    },
+  };
+}
+
+function extrudeFootprint(footprint, depth, bay, floor) {
+  const shape = new THREE.Shape();
+  footprint.forEach(([x, z], index) => {
+    const shapeY = -z;
+    if (index === 0) shape.moveTo(x, shapeY);
+    else shape.lineTo(x, shapeY);
+  });
+  const extruded = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: false,
+    UVGenerator: facadeUv(bay, floor),
+  });
+  extruded.rotateX(-Math.PI / 2);
+  return extruded;
+}
+
 function ModelBuilding({ building, base, selected, onSelect }) {
   const { scene } = useGLTF(building.model);
   const fitted = useMemo(() => {
     const clone = scene.clone(true);
+    const bounds = new THREE.Box3().setFromObject(clone);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const look = buildingLook(building);
+    const map = facadeTexture(look).clone();
+    map.repeat.set(
+      Math.max(1, size.x / (look.bay * 10)),
+      Math.max(1, size.y / (look.floor * 10)),
+    );
     clone.traverse((node) => {
       if (!node.isMesh) return;
       node.material = new THREE.MeshStandardMaterial({
-        color: CAMPUS_COLOR,
-        roughness: 0.92,
+        color: '#ffffff',
+        map,
+        roughness: 0.88,
         metalness: 0,
       });
     });
-    const bounds = new THREE.Box3().setFromObject(clone);
-    const center = bounds.getCenter(new THREE.Vector3());
-    const size = bounds.getSize(new THREE.Vector3());
     return {
       clone,
       size,
       offset: [-center.x, -bounds.min.y, -center.z],
     };
-  }, [scene]);
+  }, [building, scene]);
   const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
   const active = selected || hovered;
   const scale = building.modelScale || 1;
@@ -275,36 +482,64 @@ function ModelBuilding({ building, base, selected, onSelect }) {
 function FootprintBuilding({ building, base, selected, onSelect }) {
   const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
   const quiet = isContextBuilding(building);
-  const height = massingHeight(building);
-  const geometry = useMemo(() => {
-    const shape = new THREE.Shape();
-    building.footprint.forEach(([x, z], index) => {
-      const shapeY = -z;
-      if (index === 0) shape.moveTo(x, shapeY);
-      else shape.lineTo(x, shapeY);
-    });
-    const extruded = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
-    extruded.rotateX(-Math.PI / 2);
-    return extruded;
-  }, [building.footprint, height]);
+  const look = buildingLook(building);
+  const height = look.height;
+  const showCornice = !['shed', 'container', 'shop', 'pavilion'].includes(look.layout) && height >= 0.7;
+  const corniceDepth = look.layout === 'villa' || look.layout === 'hall' ? 0.1 : 0.05;
+  const geometry = useMemo(
+    () => extrudeFootprint(building.footprint, height, look.bay, look.floor),
+    [building.footprint, height, look.bay, look.floor],
+  );
+  const cornice = useMemo(
+    () => (showCornice ? extrudeFootprint(building.footprint, corniceDepth, look.bay, corniceDepth) : null),
+    [building.footprint, corniceDepth, look.bay, showCornice],
+  );
+  const materials = useMemo(() => [
+    new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: roofTexture(look),
+      roughness: look.layout === 'villa' ? 0.8 : 0.96,
+    }),
+    new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: facadeTexture(look),
+      roughness: look.layout === 'glass' || look.layout === 'curtain' ? 0.72 : 0.88,
+    }),
+  ], [look.band, look.frame, look.glass, look.layout, look.roof, look.wall]);
   const active = selected || hovered;
   const [x, z] = building.position;
 
-  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => {
+    geometry.dispose();
+    cornice?.dispose();
+    materials.forEach((material) => material.dispose());
+  }, [cornice, geometry, materials]);
+
+  useEffect(() => {
+    const intensity = !quiet && selected ? 0.16 : !quiet && hovered ? 0.08 : 0;
+    materials.forEach((material) => {
+      material.emissive.set(active && !quiet ? '#ffffff' : '#000000');
+      material.emissiveIntensity = intensity;
+    });
+  }, [active, hovered, materials, quiet, selected]);
 
   return (
     <group>
       <mesh
         geometry={geometry}
+        material={materials}
         position={[0, base + 0.04, 0]}
         {...(quiet ? { raycast: () => null } : pointerProps)}
-      >
-        <meshStandardMaterial
-          color={quiet ? CONTEXT_COLOR : CAMPUS_COLOR}
-          emissive={active && !quiet ? '#ffffff' : '#000000'}
-          emissiveIntensity={!quiet && selected ? 0.28 : !quiet && hovered ? 0.14 : 0}
-        />
-      </mesh>
+      />
+      {cornice ? (
+        <mesh
+          geometry={cornice}
+          position={[0, base + height + 0.02, 0]}
+          raycast={() => null}
+        >
+          <meshStandardMaterial color={look.roof} roughness={0.9} />
+        </mesh>
+      ) : null}
       {!quiet && (selected || hovered) && (
         <Html
           position={[x, base + height + 0.45, z]}
@@ -555,7 +790,7 @@ export default function MapPracticePage() {
         </div>
         <p className="map-practice__note">
           拖曳可以旋轉，滾輪可以拉近，右鍵拖曳可以平移。畫面是西子灣 60 棟 OpenStreetMap 建物輪廓，海工館是 Blender 匯出的模型。
-          地面有坡度，高程接到西邊的海面和北邊的柴山，海平面是一塊平的水面。主要道路依 OpenStreetMap 鋪在坡上，校區和近處山坡有疏落的樹。未命名的輪廓留作校園量體，7-Eleven、沙灘會館和港務公司壓成校區外的矮背景。校園量體用同一種淺色。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
+          地面有坡度，高程接到西邊的海面和北邊的柴山，海平面是一塊平的水面。主要道路依 OpenStreetMap 鋪在坡上，校區和近處山坡有疏落的樹。有名字的建物依校安平面圖、OpenStreetMap 或校方說明分開樓層和立面，未命名輪廓才用輪廓大小估計。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
         </p>
         <div>
           <p className="map-practice__summary">{selected.place || selected.name}</p>
@@ -575,7 +810,7 @@ export default function MapPracticePage() {
                 aria-pressed={building.id === selected.id}
                 onClick={() => setSelectedId(building.id)}
               >
-                <span className="map-practice__swatch" style={{ background: CAMPUS_COLOR }} />
+                <span className="map-practice__swatch" style={{ background: buildingLook(building).wall }} />
                 {building.place || building.name}
               </button>
             </li>
