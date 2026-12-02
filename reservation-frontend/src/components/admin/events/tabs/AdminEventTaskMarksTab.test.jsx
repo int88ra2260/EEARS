@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import AdminEventTaskMarksTab from './AdminEventTaskMarksTab';
 
@@ -45,14 +45,20 @@ describe('AdminEventTaskMarksTab', () => {
     );
 
     expect(await screen.findByText('只有已簽到的學生可以勾。每個人用同一套任務。')).toBeInTheDocument();
+    expect(await screen.findByText('第 1–6 筆，共 7 筆')).toBeInTheDocument();
     expect(screen.getAllByText('學生1').length).toBeGreaterThan(0);
     expect(screen.queryByText('學生7')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }));
 
-    await waitFor(() => {
-      expect(screen.getAllByText('學生7').length).toBeGreaterThan(0);
-    });
+    expect(await screen.findByText('第 7–7 筆，共 7 筆')).toBeInTheDocument();
+    expect(screen.getAllByText('學生7').length).toBeGreaterThan(0);
     expect(screen.queryByText('學生1')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('組別'), { target: { value: 'A' } });
+
+    expect(await screen.findByText('第 1–6 筆，共 7 筆')).toBeInTheDocument();
+    expect(screen.getAllByText('學生1').length).toBeGreaterThan(0);
+    expect(screen.queryByText('學生7')).not.toBeInTheDocument();
   });
 });

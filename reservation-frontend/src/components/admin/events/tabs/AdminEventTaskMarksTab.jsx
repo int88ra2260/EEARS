@@ -64,10 +64,6 @@ export default function AdminEventTaskMarksTab({ tabProps }) {
     return students.filter((s) => s.groupLabel === selectedGroup);
   }, [matrix, selectedGroup]);
 
-  useEffect(() => {
-    setStudentPage(1);
-  }, [selectedGroup, matrix]);
-
   const pagedStudents = slicePage(filteredStudents, studentPage);
 
   const taskColumns = useMemo(() => {
@@ -169,7 +165,10 @@ export default function AdminEventTaskMarksTab({ tabProps }) {
           id="task-marks-group"
           size="sm"
           value={selectedGroup}
-          onChange={(e) => setSelectedGroup(e.target.value)}
+          onChange={(e) => {
+            setSelectedGroup(e.target.value);
+            setStudentPage(1);
+          }}
         >
           {groupOptions.map((opt) => (
             <option key={opt} value={opt}>{opt === 'all' ? '全部組別' : opt}</option>
