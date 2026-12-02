@@ -10,11 +10,18 @@ const { loadNames } = require('./learningAnalyticsB1PlusService');
 const { loadCohortPopulation } = require('./learningAnalyticsCohortService');
 const { resolveGroupKey } = require('./learningAnalyticsCohortServiceHelpers');
 const { bestRawScoreExam, examIsB2 } = require('./learningAnalyticsOverviewService');
+const { EXAM_LABELS } = require('./gseMappingDefaults');
 const { normalizeCefr } = require('../learningJourney/utils/cefr');
 const { parseGradeNumber } = require('./kpiPopulationUtils');
 const { studentIdAllowList } = require('./workingSetIds');
 
-const SKILLS = [
+const SKILL_SHEET_ORDER = [
+  ['reading', '閱讀'],
+  ['listening', '聽力'],
+  ['speaking', '口說'],
+  ['writing', '寫作'],
+];
+const SKILL_SUMMARY_ORDER = [
   ['listening', '聽力'],
   ['reading', '閱讀'],
   ['speaking', '口說'],
@@ -32,11 +39,13 @@ const SHEET_COLUMNS = [
   { header: '目前最佳 CEFR', key: 'bestCefr', width: 16 },
   { header: '最後考試日', key: 'lastExamDate', width: 14 },
 ];
-const B2_SHEET_COLUMNS = [
+const SCORED_SHEET_COLUMNS = [
   ...SHEET_COLUMNS,
-  ...SKILLS.flatMap(([, label]) => ([
-    { header: `${label}原始分`, key: `${label}原始分`, width: 12 },
-    { header: `${label} CEFR`, key: `${label} CEFR`, width: 12 },
+  ...SKILL_SHEET_ORDER.flatMap(([, label]) => ([
+    { header: `${label}英檢類別`, key: `${label}英檢類別`, width: 18 },
+    { header: `${label}考試時間`, key: `${label}考試時間`, width: 14 },
+    { header: `${label}原始分數`, key: `${label}原始分數`, width: 14 },
+    { header: `${label}CEFR`, key: `${label}CEFR`, width: 12 },
   ])),
 ];
 
@@ -105,13 +114,18 @@ function numericScore(value) {
   return Number.isFinite(score) ? score : '';
 }
 
-function formatCountRate(count, total) {
-  const people = Number(count) || 0;
+function percentText(count, total) {
   const denominator = Number(total) || 0;
-  if (!denominator) return `${people} 人，0%`;
-  const percent = Math.round((people / denominator) * 1000) / 10;
+  if (!denominator) return '0%';
+  const percent = Math.round((Number(count) || 0) / denominator * 1000) / 10;
   const text = Number.isInteger(percent) ? String(percent) : percent.toFixed(1);
-  return `${people} 人，${text}%`;
+  return `${text}%`;
+}
+
+function instrumentLabel(value) {
+  const code = String(value || '').trim();
+  if (!code) return '';
+  return EXAM_LABELS[code.toUpperCase()] || code;
 }
 
 function examsByStudent(exams) {
@@ -131,17 +145,19 @@ function skillResult(student, examMap) {
   const ownExams = examMap.get(id) || [];
   const cells = {};
   const attained = {};
-  for (const [skill, label] of SKILLS) {
+  for (const [skill, label] of SKILL_SHEET_ORDER) {
     const best = bestRawScoreExam(ownExams, skill);
-    cells[`${label}原始分`] = best ? numericScore(best.rawScore) : '';
-    cells[`${label} CEFR`] = best ? (normalizeCefr(best.cefrLevel) || '') : '';
+    cells[`${label}英檢類別`] = best ? instrumentLabel(best.instrument) : '';
+    cells[`${label}考試時間`] = best ? formatDate(best.examDate) : '';
+    cells[`${label}原始分數`] = best ? numericScore(best.rawScore) : '';
+    cells[`${label}CEFR`] = best ? (normalizeCefr(best.cefrLevel) || '') : '';
     attained[skill] = examIsB2(best);
   }
   return { cells, attained };
 }
 
 function emptySkillCounts() {
-  return Object.fromEntries(SKILLS.map(([skill]) => [skill, 0]));
+  return Object.fromEntries(SKILL_SUMMARY_ORDER.map(([skill]) => [skill, 0]));
 }
 
 function presentStudent(student, names, grades) {
@@ -193,7 +209,7 @@ function groupDepartmentRosters(students, { names = new Map(), grades = new Map(
     } else if (status === 'b2_plus') {
       bucket.b2Plus.push({ ...row, ...skill.cells });
     } else {
-      bucket.belowB2.push(row);
+      bucket.belowB2.push({ ...row, ...skill.cells });
     }
   }
 
@@ -230,16 +246,30 @@ function addRosterSheet(workbook, title, rows, columns = SHEET_COLUMNS) {
   return sheet;
 }
 
+function summaryRows(group, total) {
+  const rows = [
+    ['學生數', total],
+    ['沒有英檢成績', group.noExam.length],
+    ['有成績未達 B2', group.belowB2.length],
+    ['有成績且 B2 以上', group.b2Plus.length],
+  ];
+  for (const [skill, label] of SKILL_SUMMARY_ORDER) {
+    const reached = group.skillB2?.[skill] || 0;
+    rows.push([`${label}達 B2 以上`, reached]);
+    rows.push([`${label}未達 B2`, total - reached]);
+  }
+  return rows.map(([item, count]) => [item, count, percentText(count, total)]);
+}
+
 function buildDepartmentWorkbook(group, context = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'EEARS';
   wb.created = new Date();
   const total = group.noExam.length + group.belowB2.length + group.b2Plus.length;
   const meta = wb.addWorksheet('說明');
-  meta.columns = [
-    { header: '項目', key: 'key', width: 28 },
-    { header: '內容', key: 'value', width: 88 },
-  ];
+  meta.getColumn(1).width = 36;
+  meta.getColumn(2).width = 18;
+  meta.getColumn(3).width = 14;
   const notes = [
     ['系所', group.department],
     ['資料版本', context.snapshotVersion || ''],
@@ -252,32 +282,38 @@ function buildDepartmentWorkbook(group, context = {}) {
     ['年級來源', context.gradeSemester
       ? `${context.gradeSemester} 在學名冊。名冊上沒有年級的人，年級留白。`
       : '目前沒有學期名冊可對年級。'],
-    ['學生數', total],
-    ['沒有英檢成績', group.noExam.length],
-    ['有成績未達 B2', group.belowB2.length],
-    ['有成績且 B2 以上', group.b2Plus.length],
-    ...SKILLS.flatMap(([skill, label]) => {
-      const reached = group.skillB2?.[skill] || 0;
-      return [
-        [`${label}達 B2 以上`, formatCountRate(reached, total)],
-        [`${label}未達 B2`, formatCountRate(total - reached, total)],
-      ];
-    }),
+    ['各科欄位', '有成績未達 B2 與有成績且 B2 以上，每一科依序是英檢類別、考試時間、原始分數、CEFR。四科順序是閱讀、聽力、口說、寫作。四欄來自該科目前最高原始分的同一次考試。'],
     ['各科達標怎麼算', '聽力、閱讀、口說、寫作各自取該生該科目前最高原始分的那一次。CEFR 為 B2、C1 或 C2 算達 B2 以上。沒有該科有效成績的人算未達 B2。百分比的分母是這個系所的學生數。'],
-    ['有成績且 B2 以上的各科欄位', '只列在有成績且 B2 以上。原始分與 CEFR 是同一筆最高原始分。整體達 B2 仍以分析快照的標記為準，不是四科都要達 B2。'],
     ['快照標成達 B2 但沒有有效英檢', group.flaggedB2WithoutExam],
     ['沒有英檢成績的用途', '這張名單是還沒有有效英檢紀錄的學生，可轉給系所承辦協助收集。'],
     ['有成績未達 B2 的意思', '已有有效英檢，分析快照尚未標成達 B2。'],
-    ['有成績且 B2 以上的意思', '已有有效英檢，且分析快照已達 B2（含 B2）。'],
+    ['有成績且 B2 以上的意思', '已有有效英檢，且分析快照已達 B2（含 B2）。整體達 B2 仍以分析快照的標記為準。'],
     ['三張名單', '三張名單的人數加總等於這個系所在此範圍的學生數。'],
     ['達標定義', 'B2 以分析快照的標記為準，是 CEFR 達標，不是學期名冊的 B2 KPI。'],
   ];
-  for (const [key, value] of notes) meta.addRow({ key, value });
+  meta.getCell('A1').value = '項目';
+  meta.getCell('B1').value = '內容';
   meta.getRow(1).font = { bold: true };
+  notes.forEach(([key, value], index) => {
+    meta.getRow(index + 2).getCell(1).value = key;
+    meta.getRow(index + 2).getCell(2).value = value;
+  });
+  meta.addTable({
+    name: 'DeptRosterCounts',
+    ref: `A${notes.length + 4}`,
+    headerRow: true,
+    style: { theme: 'TableStyleMedium2', showRowStripes: true },
+    columns: [
+      { name: '項目', filterButton: false },
+      { name: '人數', filterButton: false },
+      { name: '百分比', filterButton: false },
+    ],
+    rows: summaryRows(group, total),
+  });
 
   addRosterSheet(wb, '沒有英檢成績', group.noExam);
-  addRosterSheet(wb, '有成績未達B2', group.belowB2);
-  addRosterSheet(wb, '有成績B2以上', group.b2Plus, B2_SHEET_COLUMNS);
+  addRosterSheet(wb, '有成績未達B2', group.belowB2, SCORED_SHEET_COLUMNS);
+  addRosterSheet(wb, '有成績B2以上', group.b2Plus, SCORED_SHEET_COLUMNS);
   return wb;
 }
 

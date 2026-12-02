@@ -59,14 +59,36 @@ const students = [
 ];
 
 const exams = [
-  { studentId: 'b2', skill: 'listening', rawScore: 40, cefrLevel: 'A2', status: 'valid' },
-  { studentId: 'b2', skill: 'listening', rawScore: 80, cefrLevel: 'B2', status: 'valid' },
-  { studentId: 'b2', skill: 'reading', rawScore: 70, cefrLevel: 'B1', status: 'valid' },
-  { studentId: 'b2', skill: 'speaking', rawScore: 90, cefrLevel: 'C1', status: 'valid' },
-  { studentId: 'below', skill: 'writing', rawScore: 88, cefrLevel: 'B2', status: 'valid' },
-  { studentId: 'none', skill: 'listening', rawScore: 99, cefrLevel: 'C2', instrument: 'GSAT', status: 'valid' },
+  { studentId: 'b2', skill: 'listening', rawScore: 40, cefrLevel: 'A2', instrument: 'IELTS', examDate: '2024-01-01', status: 'valid' },
+  { studentId: 'b2', skill: 'listening', rawScore: 80, cefrLevel: 'B2', instrument: 'BESTEP', examDate: '2026-02-01', status: 'valid' },
+  { studentId: 'b2', skill: 'reading', rawScore: 70, cefrLevel: 'B1', instrument: 'TOEIC', examDate: '2026-01-20', status: 'valid' },
+  { studentId: 'b2', skill: 'speaking', rawScore: 90, cefrLevel: 'C1', instrument: 'BESTEP', examDate: '2025-11-03', status: 'valid' },
+  { studentId: 'below', skill: 'writing', rawScore: 88, cefrLevel: 'B2', instrument: 'GEPT', examDate: '2026-01-15', status: 'valid' },
+  { studentId: 'none', skill: 'listening', rawScore: 99, cefrLevel: 'C2', instrument: 'GSAT', examDate: '2025-01-01', status: 'valid' },
   { studentId: 'ee', skill: 'listening', rawScore: 10, cefrLevel: 'A1', excludeFlag: true, status: 'valid' },
 ];
+
+function countTable(sheet) {
+  let headerRow = 0;
+  for (let row = 1; row <= sheet.rowCount; row += 1) {
+    const values = [1, 2, 3].map((column) => sheet.getRow(row).getCell(column).value);
+    if (values[0] === '項目' && values[1] === '人數' && values[2] === '百分比') {
+      headerRow = row;
+      break;
+    }
+  }
+  const rows = [];
+  for (let row = headerRow + 1; headerRow && row <= sheet.rowCount; row += 1) {
+    const item = sheet.getRow(row).getCell(1).value;
+    if (!item) break;
+    rows.push({
+      item,
+      count: sheet.getRow(row).getCell(2).value,
+      percent: sheet.getRow(row).getCell(3).value,
+    });
+  }
+  return rows;
+}
 
 function columnValues(sheet, header) {
   const headers = sheet.getRow(1).values.slice(1);
@@ -98,20 +120,33 @@ describe('department exam roster export', () => {
       lastExamDate: '',
     }));
     expect(foreign.noExam.find((row) => row.studentId === 'flagged').bestCefr).toBe('');
-    expect(foreign.belowB2.map((row) => row.studentId)).toEqual(['below']);
+    expect(foreign.belowB2).toEqual([expect.objectContaining({
+      studentId: 'below',
+      寫作英檢類別: '全民英檢 GEPT',
+      寫作考試時間: '2026-01-15',
+      寫作原始分數: 88,
+      寫作CEFR: 'B2',
+      閱讀英檢類別: '',
+    })]);
     expect(foreign.b2Plus).toEqual([expect.objectContaining({
       studentId: 'b2',
       studentName: '林同學',
       bestCefr: 'B2',
       lastExamDate: '2026-03-01',
-      聽力原始分: 80,
-      '聽力 CEFR': 'B2',
-      閱讀原始分: 70,
-      '閱讀 CEFR': 'B1',
-      口說原始分: 90,
-      '口說 CEFR': 'C1',
-      寫作原始分: '',
-      '寫作 CEFR': '',
+      閱讀英檢類別: 'TOEIC L&R',
+      閱讀考試時間: '2026-01-20',
+      閱讀原始分數: 70,
+      閱讀CEFR: 'B1',
+      聽力英檢類別: 'BESTEP',
+      聽力考試時間: '2026-02-01',
+      聽力原始分數: 80,
+      聽力CEFR: 'B2',
+      口說英檢類別: 'BESTEP',
+      口說考試時間: '2025-11-03',
+      口說原始分數: 90,
+      口說CEFR: 'C1',
+      寫作原始分數: '',
+      寫作CEFR: '',
     })]);
     expect(foreign.skillB2).toEqual({
       listening: 1,
@@ -164,37 +199,38 @@ describe('department exam roster export', () => {
       '有成績B2以上',
     ]);
     expect(columnValues(workbook.getWorksheet('沒有英檢成績'), '學號')).toEqual(['flagged', 'none']);
+    expect(workbook.getWorksheet('沒有英檢成績').getRow(1).values).not.toContain('閱讀英檢類別');
     expect(columnValues(workbook.getWorksheet('有成績未達B2'), '目前最佳 CEFR')).toEqual(['B1']);
+    expect(columnValues(workbook.getWorksheet('有成績未達B2'), '寫作英檢類別')).toEqual(['全民英檢 GEPT']);
+    expect(columnValues(workbook.getWorksheet('有成績未達B2'), '寫作考試時間')).toEqual(['2026-01-15']);
+    const belowHeaders = workbook.getWorksheet('有成績未達B2').getRow(1).values.slice(1);
+    expect(belowHeaders.indexOf('閱讀英檢類別')).toBeLessThan(belowHeaders.indexOf('聽力英檢類別'));
+    expect(belowHeaders.indexOf('聽力英檢類別')).toBeLessThan(belowHeaders.indexOf('口說英檢類別'));
+    expect(belowHeaders.indexOf('口說英檢類別')).toBeLessThan(belowHeaders.indexOf('寫作英檢類別'));
+    expect(belowHeaders.indexOf('閱讀英檢類別') + 1).toBe(belowHeaders.indexOf('閱讀考試時間'));
+    expect(belowHeaders.indexOf('閱讀考試時間') + 1).toBe(belowHeaders.indexOf('閱讀原始分數'));
+    expect(belowHeaders.indexOf('閱讀原始分數') + 1).toBe(belowHeaders.indexOf('閱讀CEFR'));
     expect(columnValues(workbook.getWorksheet('有成績B2以上'), '學號')).toEqual(['b2']);
-    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '聽力原始分')).toEqual([80]);
-    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '聽力 CEFR')).toEqual(['B2']);
-    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '寫作 CEFR')).toEqual(['']);
-    expect(workbook.getWorksheet('有成績未達B2').getRow(1).values).not.toContain('聽力原始分');
+    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '聽力原始分數')).toEqual([80]);
+    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '聽力CEFR')).toEqual(['B2']);
+    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '聽力英檢類別')).toEqual(['BESTEP']);
+    expect(columnValues(workbook.getWorksheet('有成績B2以上'), '寫作CEFR')).toEqual(['']);
     const notes = columnValues(workbook.getWorksheet('說明'), '內容');
-    const noteKeys = columnValues(workbook.getWorksheet('說明'), '項目');
-    expect(noteKeys).toEqual(expect.arrayContaining([
-      '聽力達 B2 以上',
-      '聽力未達 B2',
-      '閱讀達 B2 以上',
-      '閱讀未達 B2',
-      '口說達 B2 以上',
-      '口說未達 B2',
-      '寫作達 B2 以上',
-      '寫作未達 B2',
-    ]));
-    expect(notes).toEqual(expect.arrayContaining([
-      '外文系',
-      'synth/1',
-      '文學院',
-      4,
-      2,
-      1,
-      1,
-      '1 人，25%',
-      '3 人，75%',
-      '0 人，0%',
-      '4 人，100%',
-    ]));
+    expect(notes).toEqual(expect.arrayContaining(['外文系', 'synth/1', '文學院']));
+    expect(countTable(workbook.getWorksheet('說明'))).toEqual([
+      { item: '學生數', count: 4, percent: '100%' },
+      { item: '沒有英檢成績', count: 2, percent: '50%' },
+      { item: '有成績未達 B2', count: 1, percent: '25%' },
+      { item: '有成績且 B2 以上', count: 1, percent: '25%' },
+      { item: '聽力達 B2 以上', count: 1, percent: '25%' },
+      { item: '聽力未達 B2', count: 3, percent: '75%' },
+      { item: '閱讀達 B2 以上', count: 0, percent: '0%' },
+      { item: '閱讀未達 B2', count: 4, percent: '100%' },
+      { item: '口說達 B2 以上', count: 1, percent: '25%' },
+      { item: '口說未達 B2', count: 3, percent: '75%' },
+      { item: '寫作達 B2 以上', count: 1, percent: '25%' },
+      { item: '寫作未達 B2', count: 3, percent: '75%' },
+    ]);
   });
 
   it('refuses an empty roster', async () => {

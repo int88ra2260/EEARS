@@ -349,7 +349,7 @@ export default function LearningAnalyticsCohortsPage() {
             <li>B2 達標是分析快照的標記，分母是該群體的在學名冊人數。名冊上沒有快照的人不算達標。</li>
             <li>系所或學院展開後，依同一份在學名冊的年級拆開。各年級人數加上缺年級，回到該列的學生數。</li>
             <li>點欄位標題可排序。至少一次英檢成績、沒有英檢成績與 B2 達標依該列百分比，第一次由高到低；學生數依人數。</li>
-            <li>下載各系所名單會依目前篩選產出一個壓縮檔。每個系所一個 Excel。有成績且 B2 以上會列出聽、讀、說、寫的原始分與 CEFR。說明頁列出該系四項達 B2 以上與未達 B2 的人數和百分比。</li>
+            <li>下載各系所名單會依目前篩選產出一個壓縮檔。每個系所一個 Excel。有成績的兩張名單，閱讀、聽力、口說、寫作各列出英檢類別、考試時間、原始分數與 CEFR。說明頁用表格列出學生數與各科達 B2、未達 B2 的人數和百分比。</li>
             <li>下方參與量對照與各技能前後測仍看 GSE 變化。可比較筆數是 0 時顯示「無可比較樣本」，不顯示成 0.0。</li>
           </ul>
         )}
@@ -450,7 +450,7 @@ export default function LearningAnalyticsCohortsPage() {
                 <p className="small text-muted mb-0">下載各系所名單需要「學習成效分析（匯出）」權限。</p>
               )}
               <p className="small text-muted mb-0">
-                依目前篩選的在學名冊，每個系所一個 Excel，內含沒有英檢成績、有成績未達 B2、有成績且 B2 以上。B2 以上名單含聽讀說寫成績，說明頁含各科達標人數。全部系所打包成一個壓縮檔。
+                依目前篩選的在學名冊，每個系所一個 Excel，內含沒有英檢成績、有成績未達 B2、有成績且 B2 以上。有成績的兩張名單含各科英檢類別、考試時間、原始分數與 CEFR。說明頁用表格列出人數。全部系所打包成一個壓縮檔。
               </p>
             </div>
             {exportError ? <Alert variant="danger" className="mt-2 mb-0">{exportError}</Alert> : null}
