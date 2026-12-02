@@ -8,23 +8,19 @@ import MAP_PRACTICE_COVER from './mapPracticeCover';
 import MAP_PRACTICE_TERRAIN, { sampleGroundHeight } from './mapPracticeTerrain';
 import './MapPracticePage.css';
 
-function frameOf(buildings) {
-  const points = buildings.flatMap((building) => building.footprint || [building.position]);
-  const xs = points.map((point) => point[0]);
-  const zs = points.map((point) => point[1]);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minZ = Math.min(...zs);
-  const maxZ = Math.max(...zs);
-  const width = maxX - minX;
-  const depth = maxZ - minZ;
-  return {
-    center: [(minX + maxX) / 2, (minZ + maxZ) / 2],
-    span: Math.max(width, depth),
-  };
+function campusFocus(buildings) {
+  const onPlain = buildings.filter((building) => (
+    sampleGroundHeight(building.position[0], building.position[1]) < 3
+  ));
+  const source = onPlain.length > 0 ? onPlain : buildings;
+  return [
+    source.reduce((sum, building) => sum + building.position[0], 0) / source.length,
+    source.reduce((sum, building) => sum + building.position[1], 0) / source.length,
+  ];
 }
 
-const SCENE_FRAME = frameOf(MAP_PRACTICE_BUILDINGS);
+const CAMPUS_FOCUS = campusFocus(MAP_PRACTICE_BUILDINGS);
+const CAMPUS_FOCUS_HEIGHT = sampleGroundHeight(CAMPUS_FOCUS[0], CAMPUS_FOCUS[1]);
 const CAMPUS_COLOR = '#e7e1d6';
 const CONTEXT_COLOR = '#b7b1a4';
 
@@ -380,13 +376,14 @@ function PracticeScene({ selectedId, onSelect }) {
       ))}
       <OrbitControls
         makeDefault
-        maxPolarAngle={Math.PI / 2.05}
-        minDistance={4}
-        maxDistance={SCENE_FRAME.span * 1.05}
+        minPolarAngle={1.05}
+        maxPolarAngle={Math.PI / 2.15}
+        minDistance={8}
+        maxDistance={36}
         target={[
-          SCENE_FRAME.center[0],
-          sampleGroundHeight(SCENE_FRAME.center[0], SCENE_FRAME.center[1]) + 0.8,
-          SCENE_FRAME.center[1],
+          CAMPUS_FOCUS[0],
+          CAMPUS_FOCUS_HEIGHT + 0.8,
+          CAMPUS_FOCUS[1],
         ]}
       />
     </>
@@ -406,11 +403,11 @@ export default function MapPracticePage() {
         <Canvas
           camera={{
             position: [
-              SCENE_FRAME.center[0] + SCENE_FRAME.span * 0.12,
-              SCENE_FRAME.span * 0.34,
-              SCENE_FRAME.center[1] + SCENE_FRAME.span * 0.14,
+              CAMPUS_FOCUS[0] + 8,
+              CAMPUS_FOCUS_HEIGHT + 7,
+              CAMPUS_FOCUS[1] + 22,
             ],
-            fov: 46,
+            fov: 42,
           }}
           dpr={[1, 1.5]}
         >
