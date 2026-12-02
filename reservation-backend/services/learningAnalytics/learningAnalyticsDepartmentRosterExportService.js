@@ -62,8 +62,12 @@ function formatDate(value) {
 }
 
 function sanitizeDepartmentFileBase(value) {
-  const cleaned = String(value || '未分類')
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+  const forbidden = new Set(['\\', '/', ':', '*', '?', '"', '<', '>', '|']);
+  const cleaned = Array.from(String(value || '未分類'), (char) => {
+    const code = char.codePointAt(0);
+    if (code < 32 || forbidden.has(char)) return '_';
+    return char;
+  }).join('')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/[. ]+$/g, '')

@@ -1,4 +1,5 @@
 import React from 'react';
+import dayjs from 'dayjs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import ReservationResultCard from './ReservationResultCard';
@@ -17,13 +18,15 @@ vi.mock('../events/EnglishTableTopicPanel', () => ({
   default: () => null,
 }));
 
+const upcomingDate = dayjs().add(30, 'day').format('YYYY-MM-DD');
+
 const record = {
   id: 10957,
   reservationId: 10957,
   bookingCode: 'R-010957',
   eventName: 'English Table',
   eventType: 'english_table',
-  date: '2026-12-01',
+  date: upcomingDate,
   startTime: '16:10',
   endTime: '17:00',
   location: '英語中心',
@@ -46,7 +49,7 @@ describe('ReservationResultCard check-in QR', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('English Table');
-    expect(dialog).toHaveTextContent('2026-12-01');
+    expect(dialog).toHaveTextContent(upcomingDate);
     expect(dialog).toHaveTextContent('16:10');
     expect(dialog).toHaveTextContent('R-010957');
     expect(QRCode.toCanvas).toHaveBeenCalledWith(
