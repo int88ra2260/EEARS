@@ -114,6 +114,47 @@ function cohortFilterAllows(cohort, query) {
   return allowed.includes(String(cohort));
 }
 
+function composeEnrollmentRosterStudents({
+  roster = [],
+  yearById = new Map(),
+  analyticById = new Map(),
+  semesterId = '',
+  query = {},
+} = {}) {
+  const students = [];
+  for (const row of roster) {
+    const studentId = studentKey(row.studentId);
+    if (!studentId) continue;
+    const cohort = resolveEnrollmentCohortFromRoster({
+      enrollmentYear: yearById.get(studentId),
+      studentId,
+      grade: row.grade,
+      semesterId,
+    });
+    if (!cohortFilterAllows(cohort, query)) continue;
+    const analytic = analyticById.get(studentId);
+    students.push({
+      studentId,
+      grade: row.grade ?? null,
+      cohort,
+      department: row.department || analytic?.department || null,
+      college: row.college || analytic?.college || null,
+      isB2plus: analytic ? !!analytic.isB2plus : false,
+      hasValidExam: analytic ? !!analytic.hasValidExam : false,
+      baselineCefr: analytic?.baselineCefr ?? null,
+      baselineLevel: analytic?.baselineLevel ?? null,
+      baselineEnglishScore: analytic?.baselineEnglishScore ?? null,
+      retestFlag: analytic ? !!analytic.retestFlag : false,
+      examCount: analytic ? Number(analytic.examCount) || 0 : 0,
+      totalResourceHours: analytic?.totalResourceHours ?? null,
+      exposureLevel: analytic?.exposureLevel ?? null,
+      bestCefr: analytic?.bestCefr ?? null,
+      lastExamDate: analytic?.lastExamDate ?? null,
+    });
+  }
+  return students;
+}
+
 function normalizeCefrKey(raw) {
   const value = String(raw || '').trim().toUpperCase().replace(/\s+/g, '_');
   if (!value) return 'UNKNOWN';
@@ -551,7 +592,9 @@ async function loadEnrollmentRosterScopedStudents(query, snapshotVersion) {
       where: { snapshotVersion, studentId: { [Op.in]: ids } },
       attributes: [
         'studentId', 'department', 'college', 'cohort', 'isB2plus',
-        'hasValidExam', 'baselineCefr', 'baselineEnglishScore', 'retestFlag', 'totalResourceHours',
+        'hasValidExam', 'baselineCefr', 'baselineLevel', 'baselineEnglishScore',
+        'retestFlag', 'examCount', 'totalResourceHours', 'exposureLevel',
+        'bestCefr', 'lastExamDate',
       ],
     }),
     LjAnalyticExam.findAll({
@@ -571,29 +614,13 @@ async function loadEnrollmentRosterScopedStudents(query, snapshotVersion) {
   const analyticById = new Map(
     analyticStudents.map((row) => [studentKey(row.studentId), row]),
   );
-  const students = [];
-  for (const row of roster) {
-    const cohort = resolveEnrollmentCohortFromRoster({
-      enrollmentYear: yearById.get(row.studentId),
-      studentId: row.studentId,
-      grade: row.grade,
-      semesterId,
-    });
-    if (!cohortFilterAllows(cohort, query)) continue;
-    const analytic = analyticById.get(row.studentId);
-    students.push({
-      studentId: row.studentId,
-      cohort,
-      department: row.department || analytic?.department || null,
-      college: row.college || analytic?.college || null,
-      isB2plus: analytic ? !!analytic.isB2plus : false,
-      hasValidExam: analytic ? !!analytic.hasValidExam : false,
-      baselineCefr: analytic?.baselineCefr ?? null,
-      baselineEnglishScore: analytic?.baselineEnglishScore ?? null,
-      retestFlag: analytic ? !!analytic.retestFlag : false,
-      totalResourceHours: analytic?.totalResourceHours ?? null,
-    });
-  }
+  const students = composeEnrollmentRosterStudents({
+    roster,
+    yearById,
+    analyticById,
+    semesterId,
+    query,
+  });
 
   return {
     students,
@@ -984,6 +1011,8 @@ module.exports = {
   buildGrowthView,
   buildCohortLevelTable,
   resolveEnrollmentCohortFromRoster,
+  composeEnrollmentRosterStudents,
+  loadEnrollmentRosterScopedStudents,
   labelResource,
   RESOURCE_LABELS,
 };

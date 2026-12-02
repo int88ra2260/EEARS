@@ -2,19 +2,12 @@
 
 const archiver = require('archiver');
 const ExcelJS = require('exceljs');
-const { Op } = require('sequelize');
-const { EtEnrollmentSnapshot, LjAnalyticStudent } = require('../../models');
-const { getCurrentSemester } = require('../../utils/semesterConstants');
 const {
   formatTimestampForFilename,
   sanitizeFilenameSegment,
 } = require('../../utils/reportExportFilename');
-const { resolveLatestSnapshotVersion } = require('../learningJourney/analytics/timelineReadService');
 const { loadNames } = require('./learningAnalyticsB1PlusService');
-const {
-  applyEvidenceQualityFilter,
-  buildStudentWhere,
-} = require('./learningAnalyticsFilterUtils');
+const { loadCohortPopulation } = require('./learningAnalyticsCohortService');
 const { resolveGroupKey } = require('./learningAnalyticsCohortServiceHelpers');
 const { parseGradeNumber } = require('./kpiPopulationUtils');
 const { studentIdAllowList } = require('./workingSetIds');
@@ -177,8 +170,8 @@ function buildDepartmentWorkbook(group, context = {}) {
     ['系所篩選', context.department || '全部'],
     ['入學年度', context.cohort || '全部'],
     ['學生範圍', context.workingSetCount
-      ? '頁面帶入的跨頁名單。這份檔只含其中屬於這個系所、且符合目前篩選的人。'
-      : '目前篩選的全部學生'],
+      ? '頁面帶入的跨頁名單，且須在學期在學名冊上。這份檔只含其中屬於這個系所的人。'
+      : `分母是 ${context.gradeSemester || '目前學期'} 在學名冊。英檢狀態對齊分析快照。名冊上沒有快照的人列在沒有英檢成績。`],
     ['年級來源', context.gradeSemester
       ? `${context.gradeSemester} 在學名冊。名冊上沒有年級的人，年級留白。`
       : '目前沒有學期名冊可對年級。'],
@@ -266,52 +259,24 @@ async function loadNamesChunked(studentIds) {
   return names;
 }
 
-async function loadGradeByStudentId(semesterId, studentIds) {
+function gradeMapFromStudents(students) {
   const grades = new Map();
-  const semester = String(semesterId || '').trim();
-  if (!semester || !studentIds.length) return grades;
-  const wanted = new Set(studentIds.map((id) => String(id || '').trim().toUpperCase()).filter(Boolean));
-  for (let index = 0; index < studentIds.length; index += ID_CHUNK) {
-    const slice = studentIds.slice(index, index + ID_CHUNK);
-    const snaps = await EtEnrollmentSnapshot.findAll({
-      where: { semesterId: semester, isActive: true, studentId: { [Op.in]: slice } },
-      attributes: ['studentId', 'grade'],
-      raw: true,
-    });
-    for (const snap of snaps) {
-      const id = String(snap.studentId || '').trim().toUpperCase();
-      if (!id || !wanted.has(id) || grades.has(id)) continue;
-      grades.set(id, snap.grade);
-    }
+  for (const student of students || []) {
+    const id = String(student.studentId || '').trim().toUpperCase();
+    if (!id || grades.has(id) || student.grade == null || student.grade === '') continue;
+    grades.set(id, student.grade);
   }
   return grades;
 }
 
 async function buildDepartmentExamRosterExport(query = {}) {
-  const requested = String(query.snapshot_version || query.snapshotVersion || '').trim();
-  const snapshotVersion = requested || await resolveLatestSnapshotVersion();
-  const studentsRaw = await LjAnalyticStudent.findAll({
-    where: buildStudentWhere(query, snapshotVersion),
-    attributes: [
-      'studentId',
-      'college',
-      'department',
-      'cohort',
-      'hasValidExam',
-      'isB2plus',
-      'bestCefr',
-      'lastExamDate',
-    ],
-    raw: true,
-  });
-  const students = applyEvidenceQualityFilter(studentsRaw, query);
+  const population = await loadCohortPopulation(query);
+  const { students, snapshotVersion } = population;
   const carried = studentIdAllowList(query.student_ids || query.studentIds);
-  const gradeSemester = String(getCurrentSemester() || '').trim();
+  const gradeSemester = population.semesterId || '';
   const studentIds = students.map((student) => student.studentId).filter(Boolean);
-  const [names, grades] = await Promise.all([
-    loadNamesChunked(studentIds),
-    loadGradeByStudentId(gradeSemester, studentIds),
-  ]);
+  const names = await loadNamesChunked(studentIds);
+  const grades = gradeMapFromStudents(students);
   const archived = await buildDepartmentExamRosterArchive({
     students,
     names,

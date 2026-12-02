@@ -181,7 +181,7 @@ function GradeBreakdown({ row, gradeSemester }) {
   return (
     <div className="py-2">
       <p className="small text-muted mb-2">
-        {`年級依 ${gradeSemester || '目前學期'} 在學名冊。各列百分比的分母是該年級人數。缺年級是這份快照有、名冊上沒有年級的人。`}
+        {`年級依 ${gradeSemester || '目前學期'} 在學名冊。各列百分比的分母是該年級的在學人數。名冊上沒有年級的人列在缺年級。`}
       </p>
       <div className="table-responsive">
         <table className="table table-sm align-middle mb-0">
@@ -316,6 +316,7 @@ export default function LearningAnalyticsCohortsPage() {
     setSortDir(dir === 'asc' ? 'asc' : 'desc');
   };
   const snapshotLabel = data?.snapshotVersion || appliedFilters.snapshot_version || '尚未載入';
+  const rosterSemester = data?.semesterId || '目前學期';
   const summary = useMemo(() => {
     const students = Number(data?.totalStudents);
     const b2 = rows.reduce((sum, row) => sum + (Number(row.b2plusCount) || 0), 0);
@@ -340,13 +341,13 @@ export default function LearningAnalyticsCohortsPage() {
         showWorkingSet
         workingSetHere="cohorts"
         workingSetScope={workingSetScope}
-        question="比較不同學生群體有沒有有效英檢成績，以及快照裡的 B2 達標。"
+        question="比較在學名冊上的各群體有沒有有效英檢成績，以及快照裡的 B2 達標。"
         howToRead={(
           <ul className="small mb-0 ps-3">
-            <li className="mb-1">先選快照、學院、系所或入學年度，再選現在要比較的維度。</li>
-            <li>沒有英檢成績與至少一次英檢成績，是這個群體裡有沒有有效英檢。兩欄人數加起來等於學生數。</li>
-            <li>B2 達標是分析快照的標記，分母是該群體全部學生，不是只有有英檢的人，也不是學期名冊的 B2 KPI。</li>
-            <li>系所或學院展開後，依目前學期在學名冊的年級拆開。各年級人數加上缺年級，回到該列的學生數。</li>
+            <li className="mb-1">先選快照、學院、系所或入學年度，再選現在要比較的維度。學生數是學期在學名冊的人數。</li>
+            <li>沒有英檢成績與至少一次英檢成績，是名冊上的人有沒有有效英檢。兩欄人數加起來等於學生數。名冊上沒有分析快照的人算沒有英檢成績。</li>
+            <li>B2 達標是分析快照的標記，分母是該群體的在學名冊人數。名冊上沒有快照的人不算達標。</li>
+            <li>系所或學院展開後，依同一份在學名冊的年級拆開。各年級人數加上缺年級，回到該列的學生數。</li>
             <li>點欄位標題可排序。至少一次英檢成績、沒有英檢成績與 B2 達標依該列百分比，第一次由高到低；學生數依人數。</li>
             <li>下載各系所名單會依目前篩選產出一個壓縮檔。每個系所一個 Excel，三張工作表是沒有英檢成績、有成績未達 B2、有成績且 B2 以上。</li>
             <li>下方參與量對照與各技能前後測仍看 GSE 變化。可比較筆數是 0 時顯示「無可比較樣本」，不顯示成 0.0。</li>
@@ -355,7 +356,7 @@ export default function LearningAnalyticsCohortsPage() {
       >
         <ComparisonModeSwitch />
         <p className="la-scope-note" data-testid="la-scope-note">
-          {`資料範圍：分析快照 ${snapshotLabel}。目前比較維度是${groupLabel}。這是快照裡的學生，不是學期名冊的系所人數。`}
+          {`資料範圍：${rosterSemester} 在學名冊。英檢成績與 B2 對齊分析快照 ${snapshotLabel}。百分比的分母是在學名冊人數。目前比較維度是${groupLabel}。`}
         </p>
 
         <LearningAnalyticsFilters
@@ -393,15 +394,15 @@ export default function LearningAnalyticsCohortsPage() {
           <summary>指標定義</summary>
           <dl>
             <dt>學生數</dt>
-            <dd>這個分組在目前篩選後的快照學生人數。沒有英檢、至少一次英檢、B2 達標的百分比都用它當分母。</dd>
+            <dd>這個分組在目前篩選後的在學名冊人數。沒有英檢、至少一次英檢、B2 達標的百分比都用它當分母。</dd>
             <dt>沒有英檢成績</dt>
-            <dd>沒有有效英檢成績的人數，以及占該群體學生數的百分比。</dd>
+            <dd>在學名冊裡沒有有效英檢成績的人數，以及占在學人數的百分比。名冊上沒有分析快照的人也算在這裡。</dd>
             <dt>至少一次英檢成績</dt>
-            <dd>至少有一筆有效英檢成績的人數，以及占該群體學生數的百分比。與沒有英檢成績的人數加總等於學生數。</dd>
+            <dd>在學名冊裡至少有一筆有效英檢成績的人數，以及占在學人數的百分比。與沒有英檢成績的人數加總等於學生數。</dd>
             <dt>B2 達標</dt>
-            <dd>分析快照已標成達 B2 的人數，以及占該群體全部學生的百分比。不是學期名冊的 B2 KPI。</dd>
+            <dd>分析快照已標成達 B2 的人數，以及占該群體在學名冊人數的百分比。名冊上沒有快照的人不算達標。</dd>
             <dt>年級</dt>
-            <dd>系所或學院展開後使用。年級來自目前學期在學名冊，不是入學年度。名冊上沒有年級的人列在缺年級。</dd>
+            <dd>系所或學院展開後使用。年級來自同一份在學名冊，不是入學年度。名冊上沒有年級的人列在缺年級。</dd>
             <dt>可比較筆數</dt>
             <dd>下方參與量對照與各技能表使用。前後測區間筆數，同一人可以有多筆。筆數是 0 代表沒有可比較的前後測。</dd>
             <dt>平均 GSE 變化</dt>
@@ -449,7 +450,7 @@ export default function LearningAnalyticsCohortsPage() {
                 <p className="small text-muted mb-0">下載各系所名單需要「學習成效分析（匯出）」權限。</p>
               )}
               <p className="small text-muted mb-0">
-                依目前篩選，每個系所一個 Excel，內含沒有英檢成績、有成績未達 B2、有成績且 B2 以上。全部系所打包成一個壓縮檔。
+                依目前篩選的在學名冊，每個系所一個 Excel，內含沒有英檢成績、有成績未達 B2、有成績且 B2 以上。全部系所打包成一個壓縮檔。
               </p>
             </div>
             {exportError ? <Alert variant="danger" className="mt-2 mb-0">{exportError}</Alert> : null}

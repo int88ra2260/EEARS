@@ -1,14 +1,13 @@
 'use strict';
 
-const { EtEnrollmentSnapshot, LjAnalyticStudent, LjAnalyticExam } = require('../../models');
 const { getCurrentSemester } = require('../../utils/semesterConstants');
 const { resolveLatestSnapshotVersion } = require('../learningJourney/analytics/timelineReadService');
 const { computeAdjustedGrowthEpisodes } = require('../learningJourney/analytics/lvaAnalyticsService');
 const {
-  buildStudentWhere,
-  buildExamWhere,
+  parseBool,
   applyEvidenceQualityFilter,
 } = require('./learningAnalyticsFilterUtils');
+const { loadEnrollmentRosterScopedStudents } = require('./learningAnalyticsOverviewService');
 const {
   accumulateCohortCoverage,
   aggregateGrowthByGroup,
@@ -26,20 +25,65 @@ const GROUP_FIELDS = {
 
 const MAIN_SKILLS = ['listening', 'reading', 'speaking', 'writing'];
 
-async function loadGradeByStudentId(semesterId) {
-  if (!semesterId) return new Map();
-  const snaps = await EtEnrollmentSnapshot.findAll({
-    where: { semesterId, isActive: true },
-    attributes: ['studentId', 'grade'],
-    raw: true,
-  });
+function narrowEnrollmentRoster(students, query = {}) {
+  let result = students || [];
+  if (query.college) {
+    const college = String(query.college);
+    result = result.filter((student) => String(student.college || '') === college);
+  }
+  if (query.department) {
+    const department = String(query.department);
+    result = result.filter((student) => String(student.department || '') === department);
+  }
+  if (query.exposure_level) {
+    const level = String(query.exposure_level);
+    result = result.filter((student) => String(student.exposureLevel || '') === level);
+  }
+  const hasExam = parseBool(query.has_valid_exam);
+  if (hasExam !== undefined) {
+    result = result.filter((student) => Boolean(student.hasValidExam) === hasExam);
+  }
+  const retest = parseBool(query.retest_flag);
+  if (retest !== undefined) {
+    result = result.filter((student) => Boolean(student.retestFlag) === retest);
+  }
+  const b2 = parseBool(query.is_b2plus);
+  if (b2 !== undefined) {
+    result = result.filter((student) => Boolean(student.isB2plus) === b2);
+  }
+  return applyEvidenceQualityFilter(result, query);
+}
+
+function gradeMapFromRoster(students) {
   const grades = new Map();
-  for (const snap of snaps) {
-    const id = String(snap.studentId || '').trim().toUpperCase();
+  for (const student of students || []) {
+    const id = String(student.studentId || '').trim().toUpperCase();
     if (!id || grades.has(id)) continue;
-    grades.set(id, snap.grade);
+    grades.set(id, student.grade);
   }
   return grades;
+}
+
+async function loadCohortPopulation(query = {}) {
+  const snapshotVersion = query.snapshot_version || query.snapshotVersion || await resolveLatestSnapshotVersion();
+  const semester = String(query.semester || query.semesterId || getCurrentSemester() || '').trim();
+  const loaded = await loadEnrollmentRosterScopedStudents(
+    { ...query, semester },
+    snapshotVersion,
+  );
+  const students = narrowEnrollmentRoster(loaded.students, query);
+  const allowedIds = new Set(students.map((student) => String(student.studentId || '').trim().toUpperCase()));
+  const exams = (loaded.exams || []).filter((exam) => (
+    allowedIds.has(String(exam.studentId || '').trim().toUpperCase())
+  ));
+  return {
+    snapshotVersion,
+    semesterId: loaded.meta?.semesterId || semester || null,
+    population: 'enrollment_roster',
+    note: loaded.meta?.note || '',
+    students,
+    exams,
+  };
 }
 
 function mean(values) {
@@ -52,42 +96,28 @@ function mean(values) {
  * 群體分析（描述性 + 成長區間彙總）
  */
 async function getLearningAnalyticsCohorts(query = {}) {
-  const snapshotVersion = query.snapshot_version || query.snapshotVersion || await resolveLatestSnapshotVersion();
   const groupByField = GROUP_FIELDS[query.group_by || query.groupBy] || 'department';
   const groupBy = groupByField;
-
-  const studentsRaw = await LjAnalyticStudent.findAll({
-    where: buildStudentWhere(query, snapshotVersion),
-    attributes: [
-      'studentId',
-      groupBy,
-      'baselineEnglishScore',
-      'baselineLevel',
-      'baselineCefr',
-      'isB2plus',
-      'retestFlag',
-      'examCount',
-      'hasValidExam',
-      'totalResourceHours',
-      'exposureLevel',
-    ],
-  });
-  const students = applyEvidenceQualityFilter(studentsRaw, query);
+  const population = await loadCohortPopulation(query);
+  const { snapshotVersion, students, exams } = population;
   const studentById = new Map(students.map((student) => [student.studentId, student]));
-  const studentIds = students.map((student) => student.studentId);
-
-  const exams = studentIds.length
-    ? await LjAnalyticExam.findAll({
-      where: buildExamWhere(query, snapshotVersion, studentIds),
-    })
-    : [];
-  const growthEpisodes = computeAdjustedGrowthEpisodes(exams, studentById);
+  const growthExams = exams.map((exam) => {
+    const plain = typeof exam?.get === 'function' ? exam.get({ plain: true }) : exam;
+    return {
+      ...plain,
+      studentId: String(plain.studentId || '').trim().toUpperCase(),
+    };
+  });
+  const growthEpisodes = computeAdjustedGrowthEpisodes(growthExams, studentById);
   const growthByGroup = aggregateGrowthByGroup(growthEpisodes, studentById, groupBy);
 
   const gradeComparison = groupBy === 'department' || groupBy === 'college';
-  const gradeSemester = gradeComparison ? String(getCurrentSemester() || '').trim() : '';
-  const gradeByStudentId = gradeComparison ? await loadGradeByStudentId(gradeSemester) : new Map();
-  const gradesByGroup = buildGroupGradeBreakdowns(students, groupBy, gradeByStudentId);
+  const gradeSemester = gradeComparison ? (population.semesterId || '') : '';
+  const gradesByGroup = buildGroupGradeBreakdowns(
+    students,
+    groupBy,
+    gradeComparison ? gradeMapFromRoster(students) : new Map(),
+  );
   const groups = accumulateCohortCoverage(students, groupBy);
 
   const rows = Array.from(groups.values())
@@ -127,14 +157,20 @@ async function getLearningAnalyticsCohorts(query = {}) {
     filters: query,
     totalStudents: students.length,
     totalGrowthEpisodes: growthEpisodes.length,
+    semesterId: population.semesterId,
+    population: population.population,
     gradeSemester: gradeSemester || null,
     rows,
     participationComparison: buildParticipationComparison(growthEpisodes, students),
     skillGrowthSummary,
-    note: '群體比較為描述性統計；「修正後成長」控制起始能力、系所與資料完整度，仍為觀察估計，非因果宣稱。',
+    note: population.students.length
+      ? `分母是 ${population.semesterId || '目前學期'} 在學名冊。英檢有沒有成績與 B2 對齊分析快照。名冊上沒有這份快照的人算沒有英檢成績。`
+      : (population.note || '此學期尚無有效的學期在學名冊。'),
   };
 }
 
 module.exports = {
   getLearningAnalyticsCohorts,
+  loadCohortPopulation,
+  narrowEnrollmentRoster,
 };

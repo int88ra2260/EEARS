@@ -99,6 +99,7 @@ describe('cohort comparison workspace', () => {
     ]));
     renderPage();
     expect(await screen.findByRole('heading', { level: 1, name: '群體與技能比較' })).toBeInTheDocument();
+    expect(screen.getByTestId('la-scope-note')).toHaveTextContent('在學名冊');
     expect(screen.getByRole('link', { name: '群體比較' })).toHaveAttribute('aria-current', 'page');
     const table = await screen.findByTestId('cohort-table');
     expect(within(table).getByText('沒有英檢成績')).toBeInTheDocument();
@@ -179,7 +180,7 @@ describe('cohort comparison workspace', () => {
     renderPage();
     const table = await screen.findByTestId('cohort-table');
     await user.click(within(table).getByRole('button', { name: '查看 外文系 詳細資訊' }));
-    expect(within(table).getByText('年級依 114-2 在學名冊。各列百分比的分母是該年級人數。缺年級是這份快照有、名冊上沒有年級的人。')).toBeInTheDocument();
+    expect(within(table).getByText('年級依 114-2 在學名冊。各列百分比的分母是該年級的在學人數。名冊上沒有年級的人列在缺年級。')).toBeInTheDocument();
     expect(within(table).getByText('大一')).toBeInTheDocument();
     expect(within(table).getByText('缺年級')).toBeInTheDocument();
     expect(within(table).getByText('4 人 · 80.0%')).toBeInTheDocument();
