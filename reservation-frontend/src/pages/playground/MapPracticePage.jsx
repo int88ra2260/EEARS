@@ -1,10 +1,11 @@
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Canvas } from '@react-three/fiber';
 import { Html, OrbitControls, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import MAP_PRACTICE_BUILDINGS from './mapPracticeBuildings';
 import MAP_PRACTICE_COVER from './mapPracticeCover';
+import { MAP_PRACTICE_PLANTS, MAP_PRACTICE_ROADS } from './mapPracticeDressing';
 import MAP_PRACTICE_TERRAIN, { sampleGroundHeight } from './mapPracticeTerrain';
 import './MapPracticePage.css';
 
@@ -356,6 +357,134 @@ function Building({ building, base, selected, onSelect }) {
   );
 }
 
+const ROAD_COLOR = {
+  drive: '#b5a48c',
+  service: '#cfc4b2',
+  foot: '#ddd2c0',
+};
+const ROAD_LIFT = { drive: 0.09, service: 0.07, foot: 0.055 };
+const TREE_TRUNK = new THREE.CylinderGeometry(0.05, 0.075, 0.46, 5);
+TREE_TRUNK.translate(0, 0.23, 0);
+const TREE_CANOPY = new THREE.SphereGeometry(0.28, 7, 5);
+TREE_CANOPY.translate(0, 0.64, 0);
+const SHRUB_CANOPY = new THREE.SphereGeometry(0.32, 6, 5);
+SHRUB_CANOPY.translate(0, 0.2, 0);
+
+function Roads() {
+  const geometry = useMemo(() => {
+    const positions = [];
+    const colors = [];
+    const indices = [];
+    MAP_PRACTICE_ROADS.forEach((road) => {
+      if (road.kind === 'foot' && road.width < 0.18) return;
+      const color = new THREE.Color(ROAD_COLOR[road.kind] || ROAD_COLOR.drive);
+      const half = road.width / 2;
+      const lift = ROAD_LIFT[road.kind] || 0.07;
+      const base = positions.length / 3;
+      road.points.forEach((point, index) => {
+        const previous = road.points[Math.max(0, index - 1)];
+        const next = road.points[Math.min(road.points.length - 1, index + 1)];
+        let dx = next[0] - previous[0];
+        let dz = next[1] - previous[1];
+        const length = Math.hypot(dx, dz) || 1;
+        dx /= length;
+        dz /= length;
+        const y = Math.max(sampleGroundHeight(point[0], point[1]), 0.06) + lift;
+        positions.push(
+          point[0] - dz * half, y, point[1] + dx * half,
+          point[0] + dz * half, y, point[1] - dx * half,
+        );
+        colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+      });
+      for (let index = 0; index < road.points.length - 1; index += 1) {
+        const a = base + index * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    });
+    const mesh = new THREE.BufferGeometry();
+    mesh.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    mesh.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    mesh.setIndex(indices);
+    mesh.computeVertexNormals();
+    return mesh;
+  }, []);
+
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  return (
+    <mesh geometry={geometry} raycast={() => null}>
+      <meshStandardMaterial
+        vertexColors
+        roughness={0.94}
+        metalness={0}
+        side={THREE.DoubleSide}
+        polygonOffset
+        polygonOffsetFactor={-1}
+        polygonOffsetUnits={-1}
+      />
+    </mesh>
+  );
+}
+
+function PlantLayer({ plants, shrub = false }) {
+  const trunkRef = useRef(null);
+  const canopyRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const canopy = canopyRef.current;
+    const trunk = trunkRef.current;
+    if (!canopy || (!shrub && !trunk)) return undefined;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    plants.forEach((plant, index) => {
+      const [x, z, scale] = plant;
+      dummy.position.set(x, sampleGroundHeight(x, z), z);
+      dummy.rotation.set(0, x * 1.7 + z, 0);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      canopy.setMatrixAt(index, dummy.matrix);
+      color.set(index % 4 === 0 ? '#5f7d40' : '#739154');
+      canopy.setColorAt(index, color);
+      if (trunk) trunk.setMatrixAt(index, dummy.matrix);
+    });
+    canopy.instanceMatrix.needsUpdate = true;
+    if (canopy.instanceColor) canopy.instanceColor.needsUpdate = true;
+    if (trunk) trunk.instanceMatrix.needsUpdate = true;
+    return undefined;
+  }, [plants, shrub]);
+
+  if (!plants.length) return null;
+
+  return (
+    <>
+      {shrub ? null : (
+        <instancedMesh ref={trunkRef} args={[TREE_TRUNK, null, plants.length]} frustumCulled={false} raycast={() => null}>
+          <meshStandardMaterial color="#8d7356" roughness={1} />
+        </instancedMesh>
+      )}
+      <instancedMesh
+        ref={canopyRef}
+        args={[shrub ? SHRUB_CANOPY : TREE_CANOPY, null, plants.length]}
+        frustumCulled={false}
+        raycast={() => null}
+      >
+        <meshStandardMaterial color="#739154" roughness={1} />
+      </instancedMesh>
+    </>
+  );
+}
+
+function Plants() {
+  const trees = useMemo(() => MAP_PRACTICE_PLANTS.filter((plant) => plant[3] === 0), []);
+  const shrubs = useMemo(() => MAP_PRACTICE_PLANTS.filter((plant) => plant[3] === 1), []);
+  return (
+    <>
+      <PlantLayer plants={trees} />
+      <PlantLayer plants={shrubs} shrub />
+    </>
+  );
+}
+
 function PracticeScene({ selectedId, onSelect }) {
   return (
     <>
@@ -365,6 +494,8 @@ function PracticeScene({ selectedId, onSelect }) {
       <DaySky />
       <Sea />
       <Terrain />
+      <Roads />
+      <Plants />
       {MAP_PRACTICE_BUILDINGS.map((building) => (
         <Building
           key={building.id}
@@ -424,7 +555,7 @@ export default function MapPracticePage() {
         </div>
         <p className="map-practice__note">
           拖曳可以旋轉，滾輪可以拉近，右鍵拖曳可以平移。畫面是西子灣 60 棟 OpenStreetMap 建物輪廓，海工館是 Blender 匯出的模型。
-          地面有坡度，高程接到西邊的海面和北邊的柴山，海平面是一塊平的水面。未命名的輪廓留作校園量體，7-Eleven、沙灘會館和港務公司壓成校區外的矮背景。校園量體用同一種淺色。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
+          地面有坡度，高程接到西邊的海面和北邊的柴山，海平面是一塊平的水面。主要道路依 OpenStreetMap 鋪在坡上，校區和近處山坡有疏落的樹。未命名的輪廓留作校園量體，7-Eleven、沙灘會館和港務公司壓成校區外的矮背景。校園量體用同一種淺色。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
         </p>
         <div>
           <p className="map-practice__summary">{selected.place || selected.name}</p>
