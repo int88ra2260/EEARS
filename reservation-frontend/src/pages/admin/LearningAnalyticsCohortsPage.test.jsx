@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import LearningAnalyticsCohortsPage from './LearningAnalyticsCohortsPage';
-import { getLearningAnalyticsCohorts, getLearningAnalyticsMeta } from '../../services/learningAnalyticsService';
+import { exportLearningAnalyticsDepartmentRosters, getLearningAnalyticsCohorts, getLearningAnalyticsMeta } from '../../services/learningAnalyticsService';
+import { downloadBlob } from '../../utils/learningJourneyOperationsHelpers';
 
 vi.mock('../../services/learningAnalyticsService', async (importOriginal) => {
   const actual = await importOriginal();
@@ -12,8 +13,21 @@ vi.mock('../../services/learningAnalyticsService', async (importOriginal) => {
     ...actual,
     getLearningAnalyticsMeta: vi.fn(),
     getLearningAnalyticsCohorts: vi.fn(),
+    exportLearningAnalyticsDepartmentRosters: vi.fn(),
   };
 });
+
+vi.mock('../../utils/learningJourneyOperationsHelpers', () => ({
+  downloadBlob: vi.fn(),
+}));
+
+function adminToken() {
+  const body = btoa(JSON.stringify({ role: 'admin' }))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return `e.${body}.s`;
+}
 
 const meta = {
   snapshots: [{ snapshotVersion: 'synth-1', label: '合成快照', scope: 'global' }],
@@ -58,8 +72,8 @@ function payload(groupBy, rows, gradeSemester = null) {
   };
 }
 
-function renderPage() {
-  localStorage.setItem('token', 'e30.e30.sig');
+function renderPage(token = 'e30.e30.sig') {
+  localStorage.setItem('token', token);
   return render(
     <MemoryRouter initialEntries={['/admin/learning-analytics/cohorts']}>
       <LearningAnalyticsCohortsPage />
@@ -72,6 +86,10 @@ describe('cohort comparison workspace', () => {
     vi.clearAllMocks();
     localStorage.clear();
     getLearningAnalyticsMeta.mockResolvedValue(meta);
+    exportLearningAnalyticsDepartmentRosters.mockResolvedValue({
+      blob: new Blob(['zip']),
+      fileName: 'EEARS_LA_dept_exam_roster_synth-1_20261202_1300.zip',
+    });
   });
 
   test('shows exam coverage and snapshot B2 as counts and percents of each group', async () => {
@@ -97,6 +115,57 @@ describe('cohort comparison workspace', () => {
     expect(screen.queryByRole('combobox', { name: /英檢工具/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /^技能/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /曾重測英檢/ })).not.toBeInTheDocument();
+  });
+
+  test('sorts departments by exam coverage percent and B2 percent, not by headcount', async () => {
+    const user = userEvent.setup();
+    const sized = (groupKey, students, withExamCount, b2plusCount) => ({
+      ...row(groupKey, withExamCount, b2plusCount),
+      students,
+      withoutExamCount: students - withExamCount,
+      b2plusRate: students > 0 ? b2plusCount / students : null,
+    });
+    getLearningAnalyticsCohorts.mockResolvedValue(payload('department', [
+      sized('外文系', 10, 9, 2),
+      sized('電機系', 100, 50, 40),
+      sized('數學系', 4, 4, 0),
+    ]));
+    renderPage();
+    const table = await screen.findByTestId('cohort-table');
+    const names = () => within(table).getAllByRole('row').slice(1).map(
+      (item) => within(item).getAllByRole('cell')[0].textContent,
+    );
+
+    expect(names()).toEqual(['外文系', '電機系', '數學系']);
+
+    await user.click(within(table).getByRole('button', { name: /至少一次英檢成績/ }));
+    expect(names()).toEqual(['數學系', '外文系', '電機系']);
+    expect(within(table).getByRole('columnheader', { name: /至少一次英檢成績/ })).toHaveAttribute('aria-sort', 'descending');
+
+    await user.click(within(table).getByRole('button', { name: /至少一次英檢成績/ }));
+    expect(names()).toEqual(['電機系', '外文系', '數學系']);
+    expect(within(table).getByRole('columnheader', { name: /至少一次英檢成績/ })).toHaveAttribute('aria-sort', 'ascending');
+
+    await user.click(within(table).getByRole('button', { name: /B2 達標/ }));
+    expect(names()).toEqual(['電機系', '外文系', '數學系']);
+    expect(within(table).getByRole('columnheader', { name: /B2 達標/ })).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  test('downloads one zip of department workbooks for the current filters', async () => {
+    const user = userEvent.setup();
+    getLearningAnalyticsCohorts.mockResolvedValue(payload('department', [
+      row('外文系', 5, 2),
+    ]));
+    renderPage(adminToken());
+    await user.click(await screen.findByRole('button', { name: '下載各系所名單' }));
+    await waitFor(() => expect(exportLearningAnalyticsDepartmentRosters).toHaveBeenCalled());
+    const params = exportLearningAnalyticsDepartmentRosters.mock.calls[0][1];
+    expect(params.snapshot_version).toBe('synth-1');
+    expect(params.group_by).toBeUndefined();
+    expect(downloadBlob).toHaveBeenCalledWith(
+      'EEARS_LA_dept_exam_roster_synth-1_20261202_1300.zip',
+      expect.any(Blob),
+    );
   });
 
   test('opens a department into grade rows instead of the old summary facts', async () => {

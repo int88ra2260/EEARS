@@ -48,6 +48,7 @@ jest.mock('../../controllers/learningAnalyticsController', () => ({
   getTrackingCohort: (_req, res) => res.json({ success: true, data: { cohort: { id: 1 } } }),
   deleteTrackingCohort: (_req, res) => res.json({ success: true, data: { deleted: true } }),
   getCohorts: (_req, res) => res.json({ success: true, data: { ok: true } }),
+  getDepartmentRosterExport: (_req, res) => res.status(200).send('zip'),
   getOfferings: (_req, res) => res.json({ success: true, data: { ok: true } }),
   getOfferingDetail: (_req, res) => res.json({ success: true, data: { ok: true } }),
   getOfferingExport: (_req, res) => res.status(200).send('xlsx'),
@@ -277,6 +278,23 @@ describe('learning analytics API auth boundary', () => {
       .set('x-user-role', 'admin')
       .set('x-allow-permissions', P.CAN_EXPORT_LEARNING_ANALYTICS);
     expect(res.status).toBe(200);
+  });
+
+  it('department roster export requires export permission', async () => {
+    const app = createApp();
+    const denied = await request(app)
+      .get('/api/admin/learning-analytics/cohorts/export')
+      .set('x-user-role', 'teacher')
+      .set('x-allow-permissions', P.CAN_VIEW_LEARNING_ANALYTICS);
+    expect(denied.status).toBe(403);
+    expect(denied.body.permission).toBe(P.CAN_EXPORT_LEARNING_ANALYTICS);
+
+    const allowed = await request(app)
+      .post('/api/admin/learning-analytics/cohorts/export')
+      .set('x-user-role', 'admin')
+      .set('x-allow-permissions', P.CAN_EXPORT_LEARNING_ANALYTICS)
+      .send({ studentIds: ['S100'] });
+    expect(allowed.status).toBe(200);
   });
 
   it('b1-plus export requires export permission', async () => {

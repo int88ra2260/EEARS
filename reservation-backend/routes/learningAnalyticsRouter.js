@@ -57,6 +57,8 @@ router.get('/tracking-cohorts/:id', ...ljView, controller.getTrackingCohort);
 router.delete('/tracking-cohorts/:id', ...ljView, controller.deleteTrackingCohort);
 router.get('/cohorts', ...ljView, controller.getCohorts);
 router.post('/cohorts', ...ljView, controller.getCohorts);
+router.get('/cohorts/export', ...ljExport, controller.getDepartmentRosterExport);
+router.post('/cohorts/export', ...ljExport, controller.getDepartmentRosterExport);
 router.get('/offerings', ...ljView, controller.getOfferings);
 router.post('/offerings', ...ljView, controller.getOfferings);
 router.get('/offerings/detail', ...ljView, controller.getOfferingDetail);

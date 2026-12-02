@@ -1677,6 +1677,11 @@ th.text-center .la-colhead {
   text-align: inherit;
 }
 
+th.text-end .la-kpi-sort,
+th.la-num .la-kpi-sort {
+  justify-content: flex-end;
+}
+
 .la-kpi-sort:hover .la-colhead-name,
 .la-kpi-sort.is-active .la-colhead-name {
   color: var(--la-accent);

@@ -290,6 +290,18 @@ export async function getLearningAnalyticsCohorts(token, params = {}, options = 
   return fetchAnalytics(token, '/cohorts', params, options);
 }
 
+export async function exportLearningAnalyticsDepartmentRosters(token, params = {}, options = {}) {
+  const fallback = `EEARS_LA_dept_exam_roster_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}_0000.zip`;
+  return fetchAnalyticsBlob(
+    token,
+    '/cohorts/export',
+    params,
+    options,
+    fallback,
+    '您沒有匯出學習成效分析資料的權限。',
+  );
+}
+
 export async function getLearningAnalyticsOfferings(token, params = {}, options = {}) {
   return fetchAnalytics(token, '/offerings', params, options);
 }

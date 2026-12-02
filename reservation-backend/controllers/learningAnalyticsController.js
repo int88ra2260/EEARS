@@ -2,6 +2,7 @@
 
 const { getLearningAnalyticsOverview, listOverviewStudents } = require('../services/learningAnalytics/learningAnalyticsOverviewService');
 const { getLearningAnalyticsCohorts } = require('../services/learningAnalytics/learningAnalyticsCohortService');
+const { buildDepartmentExamRosterExport } = require('../services/learningAnalytics/learningAnalyticsDepartmentRosterExportService');
 const { getLearningAnalyticsOfferings, getLearningAnalyticsOfferingDetail } = require('../services/learningAnalytics/learningAnalyticsOfferingService');
 const { buildOfferingsExportWorkbook } = require('../services/learningAnalytics/learningAnalyticsOfferingExportService');
 const { getLearningAnalyticsMeta } = require('../services/learningAnalytics/learningAnalyticsMetaService');
@@ -22,6 +23,7 @@ const {
   getLvaModelRun,
 } = require('../services/learningJourney/analytics/lvaModelRunService');
 const { logExportAudit } = require('../utils/exportAudit');
+const { attachmentContentDisposition } = require('../utils/reportExportFilename');
 const { sendAnalyticsError, statusFromValidationMessage } = require('../services/learningAnalytics/learningAnalyticsClientError');
 const { assertCanAccessStudent, sendStudentScopeDenied } = require('../services/accessControl/studentScopeGuard');
 const {
@@ -277,6 +279,36 @@ async function getCohorts(req, res) {
     return res.json({ success: true, data, requestId: req.requestId });
   } catch (e) {
     return sendAnalyticsError(req, res, e);
+  }
+}
+
+async function getDepartmentRosterExport(req, res) {
+  try {
+    const query = readAnalyticsQuery(req);
+    const exported = await buildDepartmentExamRosterExport(query);
+    logExportAudit(req, {
+      module: 'learning_analytics',
+      action: 'export_department_exam_roster_zip',
+      entityType: 'LearningAnalyticsDepartmentRoster',
+      entityId: exported.snapshotVersion || '',
+      exportType: 'zip',
+      reportType: 'department_exam_roster',
+      rowCount: exported.rowCount,
+      filters: auditFiltersWithoutIds({
+        snapshotVersion: exported.snapshotVersion,
+        departmentCount: exported.departmentCount,
+        college: query.college || '',
+        department: query.department || '',
+        cohort: query.cohort || '',
+        studentIds: query.studentIds || query.student_ids,
+      }),
+      fileName: exported.fileName,
+    });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', attachmentContentDisposition(exported.fileName));
+    return res.send(exported.buffer);
+  } catch (e) {
+    return sendAnalyticsError(req, res, e, e.status || 500);
   }
 }
 
@@ -769,6 +801,7 @@ module.exports = {
   getTrackingCohort: getTrackingCohortHandler,
   deleteTrackingCohort: deleteTrackingCohortHandler,
   getCohorts,
+  getDepartmentRosterExport,
   getOfferings,
   getOfferingDetail,
   getOfferingExport,
