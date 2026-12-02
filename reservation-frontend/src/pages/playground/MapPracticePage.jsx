@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame } from '@react-three/fiber';
 import { Html, OrbitControls, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { buildingLook } from './mapPracticeBuildingLooks';
@@ -23,7 +23,13 @@ function campusFocus(buildings) {
 
 const CAMPUS_FOCUS = campusFocus(MAP_PRACTICE_BUILDINGS);
 const CAMPUS_FOCUS_HEIGHT = sampleGroundHeight(CAMPUS_FOCUS[0], CAMPUS_FOCUS[1]);
+const VIEW_WEST = -6;
 const CAMPUS_COLOR = '#e7e1d6';
+const ORIGIN_LAT = 22.6293195;
+const ORIGIN_LON = 120.262442;
+const METERS_PER_DEG_LAT = 111320;
+const METERS_PER_DEG_LON = 111320 * Math.cos((ORIGIN_LAT * Math.PI) / 180);
+const AERIAL_ZOOM = 16;
 
 function isContextBuilding(building) {
   return building.role === 'context';
@@ -97,17 +103,144 @@ function terrainVertex(col, row) {
   };
 }
 
+function sceneLonLat(x, z) {
+  return [
+    ORIGIN_LON + (x * 10) / METERS_PER_DEG_LON,
+    ORIGIN_LAT - (z * 10) / METERS_PER_DEG_LAT,
+  ];
+}
+
+function slippyTile(lon, lat, zoom) {
+  const scale = 2 ** zoom;
+  const x = Math.floor(((lon + 180) / 360) * scale);
+  const radians = (lat * Math.PI) / 180;
+  const y = Math.floor(((1 - Math.log(Math.tan(radians) + 1 / Math.cos(radians)) / Math.PI) / 2) * scale);
+  return [x, y];
+}
+
+function tileWestLon(x, zoom) {
+  return (x / (2 ** zoom)) * 360 - 180;
+}
+
+function tileNorthLat(y, zoom) {
+  const mercator = Math.PI - (2 * Math.PI * y) / (2 ** zoom);
+  return (Math.atan(Math.sinh(mercator)) * 180) / Math.PI;
+}
+
+function useAerialTexture() {
+  const [texture, setTexture] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const { originX, originZ, cols, rows, stepX, stepZ } = MAP_PRACTICE_TERRAIN;
+    const spanX = (cols - 1) * stepX;
+    const spanZ = (rows - 1) * stepZ;
+    const [west, north] = sceneLonLat(originX, originZ);
+    const [east, south] = sceneLonLat(originX + spanX, originZ + spanZ);
+    const [xStart, yStart] = slippyTile(west, north, AERIAL_ZOOM);
+    const [xEnd, yEnd] = slippyTile(east, south, AERIAL_ZOOM);
+    const tileX0 = Math.min(xStart, xEnd);
+    const tileX1 = Math.max(xStart, xEnd);
+    const tileY0 = Math.min(yStart, yEnd);
+    const tileY1 = Math.max(yStart, yEnd);
+    const canvas = document.createElement('canvas');
+    const degreesWide = Math.max(east - west, 0.000001);
+    const degreesTall = Math.max(north - south, 0.000001);
+    const pixelsPerDegree = (256 * (2 ** AERIAL_ZOOM)) / 360;
+    const rawWidth = degreesWide * pixelsPerDegree;
+    const rawHeight = degreesTall * pixelsPerDegree;
+    const longest = Math.max(rawWidth, rawHeight);
+    const scale = longest > 2048 ? 2048 / longest : 1;
+    canvas.width = Math.max(2, Math.round(rawWidth * scale));
+    canvas.height = Math.max(2, Math.round(rawHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return undefined;
+
+    const jobs = [];
+    for (let tileY = tileY0; tileY <= tileY1; tileY += 1) {
+      for (let tileX = tileX0; tileX <= tileX1; tileX += 1) jobs.push([tileX, tileY]);
+    }
+    const lonToX = (lon) => ((lon - west) / degreesWide) * canvas.width;
+    const latToY = (lat) => ((north - lat) / degreesTall) * canvas.height;
+    let pending = jobs.length;
+    let loaded = 0;
+    let cursor = 0;
+    let map = null;
+
+    const publish = () => {
+      if (cancelled || loaded === 0) return;
+      if (!map) {
+        map = new THREE.CanvasTexture(canvas);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 8;
+        setTexture(map);
+      }
+      map.needsUpdate = true;
+    };
+
+    const pump = () => {
+      if (cancelled) return;
+      while (cursor < jobs.length && cursor - (jobs.length - pending) < 4) {
+        const [tileX, tileY] = jobs[cursor];
+        cursor += 1;
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 8000);
+        const url = `https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/${AERIAL_ZOOM}/${tileY}/${tileX}.jpg`;
+        fetch(url, { signal: controller.signal })
+          .then((response) => {
+            if (!response.ok) throw new Error('tile');
+            return response.blob();
+          })
+          .then((blob) => createImageBitmap(blob))
+          .then((bitmap) => {
+            window.clearTimeout(timer);
+            if (!cancelled) {
+              const left = lonToX(tileWestLon(tileX, AERIAL_ZOOM));
+              const right = lonToX(tileWestLon(tileX + 1, AERIAL_ZOOM));
+              const top = latToY(tileNorthLat(tileY, AERIAL_ZOOM));
+              const bottom = latToY(tileNorthLat(tileY + 1, AERIAL_ZOOM));
+              context.drawImage(bitmap, left, top, right - left, bottom - top);
+              bitmap.close();
+              loaded += 1;
+              publish();
+            }
+          })
+          .catch(() => {
+            window.clearTimeout(timer);
+          })
+          .finally(() => {
+            pending -= 1;
+            pump();
+          });
+      }
+    };
+    pump();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => () => texture?.dispose(), [texture]);
+  return texture;
+}
+
 function Terrain() {
+  const aerial = useAerialTexture();
   const geometry = useMemo(() => {
-    const { cols, rows } = MAP_PRACTICE_TERRAIN;
+    const { cols, rows, originX, originZ, stepX, stepZ } = MAP_PRACTICE_TERRAIN;
+    const spanX = (cols - 1) * stepX;
+    const spanZ = (rows - 1) * stepZ;
     const positions = [];
     const colors = [];
+    const uvs = [];
     const indices = [];
     for (let row = 0; row < rows; row += 1) {
       for (let col = 0; col < cols; col += 1) {
         const point = terrainVertex(col, row);
         positions.push(point.x, point.y, point.z);
         colors.push(point.color[0], point.color[1], point.color[2]);
+        uvs.push((point.x - originX) / spanX, 1 - (point.z - originZ) / spanZ);
       }
     }
     for (let row = 0; row < rows - 1; row += 1) {
@@ -123,6 +256,7 @@ function Terrain() {
     const mesh = new THREE.BufferGeometry();
     mesh.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     mesh.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    mesh.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     mesh.setIndex(indices);
     mesh.computeVertexNormals();
     return mesh;
@@ -132,7 +266,14 @@ function Terrain() {
 
   return (
     <mesh geometry={geometry} raycast={() => null}>
-      <meshStandardMaterial vertexColors roughness={1} metalness={0} side={THREE.DoubleSide} />
+      <meshStandardMaterial
+        key={aerial ? 'photo' : 'color'}
+        map={aerial || null}
+        vertexColors={!aerial}
+        roughness={1}
+        metalness={0}
+        side={THREE.DoubleSide}
+      />
     </mesh>
   );
 }
@@ -720,6 +861,39 @@ function Plants() {
   );
 }
 
+function groundClearance(x, z) {
+  return Math.max(sampleGroundHeight(x, z), 0.08);
+}
+
+function GroundedOrbit() {
+  const controls = useRef(null);
+  useFrame(() => {
+    const orbit = controls.current;
+    if (!orbit?.target || !orbit.object) return;
+    const camera = orbit.object;
+    const cameraFloor = groundClearance(camera.position.x, camera.position.z) + 0.4;
+    if (camera.position.y < cameraFloor) camera.position.y = cameraFloor;
+    const targetFloor = groundClearance(orbit.target.x, orbit.target.z) + 0.15;
+    if (orbit.target.y < targetFloor) orbit.target.y = targetFloor;
+  });
+
+  return (
+    <OrbitControls
+      ref={controls}
+      makeDefault
+      minPolarAngle={1.05}
+      maxPolarAngle={Math.PI / 2.15}
+      minDistance={8}
+      maxDistance={36}
+      target={[
+        CAMPUS_FOCUS[0] + VIEW_WEST,
+        CAMPUS_FOCUS_HEIGHT + 0.8,
+        CAMPUS_FOCUS[1],
+      ]}
+    />
+  );
+}
+
 function PracticeScene({ selectedId, onSelect }) {
   return (
     <>
@@ -740,18 +914,7 @@ function PracticeScene({ selectedId, onSelect }) {
           onSelect={onSelect}
         />
       ))}
-      <OrbitControls
-        makeDefault
-        minPolarAngle={1.05}
-        maxPolarAngle={Math.PI / 2.15}
-        minDistance={8}
-        maxDistance={36}
-        target={[
-          CAMPUS_FOCUS[0],
-          CAMPUS_FOCUS_HEIGHT + 0.8,
-          CAMPUS_FOCUS[1],
-        ]}
-      />
+      <GroundedOrbit />
     </>
   );
 }
@@ -769,7 +932,7 @@ export default function MapPracticePage() {
         <Canvas
           camera={{
             position: [
-              CAMPUS_FOCUS[0] + 8,
+              CAMPUS_FOCUS[0] + 8 + VIEW_WEST,
               CAMPUS_FOCUS_HEIGHT + 7,
               CAMPUS_FOCUS[1] + 22,
             ],
@@ -790,7 +953,7 @@ export default function MapPracticePage() {
         </div>
         <p className="map-practice__note">
           拖曳可以旋轉，滾輪可以拉近，右鍵拖曳可以平移。畫面是西子灣 60 棟 OpenStreetMap 建物輪廓，海工館是 Blender 匯出的模型。
-          地面有坡度，高程接到西邊的海面和北邊的柴山，海平面是一塊平的水面。主要道路依 OpenStreetMap 鋪在坡上，校區和近處山坡有疏落的樹。有名字的建物依校安平面圖、OpenStreetMap 或校方說明分開樓層和立面，未命名輪廓才用輪廓大小估計。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
+          地面有坡度，高程接到西邊的海面和北邊的柴山，海平面是一塊平的水面，上面鋪國土測繪中心正射影像。主要道路依 OpenStreetMap 鋪在坡上，校區和近處山坡有疏落的樹。有名字的建物依校安平面圖、OpenStreetMap、校方說明和校園照片分開樓層、紅磚或綠牆立面，未命名輪廓才用輪廓大小估計。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。地面空拍來自國土測繪中心正射影像。
         </p>
         <div>
           <p className="map-practice__summary">{selected.place || selected.name}</p>
