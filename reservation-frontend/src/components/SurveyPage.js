@@ -15,9 +15,12 @@ import {
 } from '../utils/pendingReservationFlow';
 import { fetchMySemesterSurveys, fetchPublicSurvey } from '../services/surveyPublicApi';
 import { createReservation } from '../services/eventBookingService';
+import { isAlreadyReservedPayload } from '../utils/reservationSubmitError';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function SurveyPage() {
   const toast = useToast();
+  const { t } = useLanguage();
   const { surveyId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -126,6 +129,9 @@ export default function SurveyPage() {
             })
           );
           navigate(buildEventsRecoveredPath(pendingReservation.eventId));
+        } else if (isAlreadyReservedPayload(data)) {
+          toast.warning(t('booking.alreadyReserved'));
+          navigate('/events', { replace: true });
         } else {
           toast.error(`問卷已完成，但預約失敗：${data.error || '未知錯誤'}`);
           navigate('/events', { replace: true });

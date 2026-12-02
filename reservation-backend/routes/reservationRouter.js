@@ -448,7 +448,13 @@ router.post('/reservations', studentAuthMiddleware, bindStudentIdentity(), check
 
     if (existingReservation) {
       await transaction.rollback();
-      return res.status(400).json({ error: "您已報名此活動" });
+      return res.status(400).json({
+        success: false,
+        code: 'ALREADY_RESERVED',
+        errorCode: 'ALREADY_RESERVED',
+        error: '您已預約此活動',
+        message: '您已預約此活動',
+      });
     }
 
     // 建立預約 (reservation)。取消改由登入 session 的學號判斷，不再發取消驗證碼。
@@ -537,7 +543,13 @@ router.post('/reservations', studentAuthMiddleware, bindStudentIdentity(), check
     
     // 檢查是否為重複預約錯誤
     if (error.name === 'SequelizeUniqueConstraintError') {
-      return res.status(400).json({ error: "您已報名此活動" });
+      return res.status(400).json({
+        success: false,
+        code: 'ALREADY_RESERVED',
+        errorCode: 'ALREADY_RESERVED',
+        error: '您已預約此活動',
+        message: '您已預約此活動',
+      });
     }
     
     return res.status(500).json({ error: '伺服器發生錯誤，請稍後再試。', detail: error.message });

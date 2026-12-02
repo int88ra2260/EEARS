@@ -138,6 +138,9 @@ export function handleAPIError(error, response = null) {
   // 根據HTTP狀態碼處理
   switch (response.status) {
     case 400:
+      if (responseData?.code === 'ALREADY_RESERVED' || responseData?.errorCode === 'ALREADY_RESERVED') {
+        return finalize(createErrorMessage('ALREADY_RESERVED'));
+      }
       return finalize(createErrorMessage('VALIDATION_ERROR'));
     case 401:
       if (responseData?.code === 'ACCESS_PROFILE_STALE') {

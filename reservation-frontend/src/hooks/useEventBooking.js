@@ -6,6 +6,8 @@ import { useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { validateReservationData } from '../utils/validators';
 import { handleAPIError } from '../utils/errorHandler';
+import { isAlreadyReservedPayload } from '../utils/reservationSubmitError';
+import { useLanguage } from '../context/LanguageContext';
 import { createReservation, checkBlacklist } from '../services/eventBookingService';
 import { loadStudentTrio, saveStudentTrio } from '../utils/studentTrioStorage';
 import { loadStudentSession } from '../utils/studentSession';
@@ -29,6 +31,7 @@ function surveyIdFromGatePayload(data) {
 
 export default function useEventBooking() {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const [studentId, setStudentId] = useState('');
   const [studentName, setStudentName] = useState('');
   const [studentEmail, setStudentEmail] = useState('');
@@ -207,6 +210,11 @@ export default function useEventBooking() {
           setMsg('系統繁忙，請稍後再試 (System busy, please try again later)');
           return;
         }
+        if (isAlreadyReservedPayload(data)) {
+          setVariant('warning');
+          setMsg(t('booking.alreadyReserved'));
+          return;
+        }
         try {
           const errorMessage = handleAPIError(null, { status: res.status, data: data, requestId: res.requestId });
           setVariant('danger');
@@ -241,7 +249,7 @@ export default function useEventBooking() {
     } finally {
       setIsSubmitting(false);
     }
-  }, [studentId, studentName, studentEmail, isSubmitting, submitCount, lastSubmitTime, navigate]);
+  }, [studentId, studentName, studentEmail, isSubmitting, submitCount, lastSubmitTime, navigate, t]);
 
   const handleSurveyClose = useCallback((onClose) => {
     setShowSurvey(false);
