@@ -27,7 +27,6 @@ function frameOf(buildings) {
 const SCENE_FRAME = frameOf(MAP_PRACTICE_BUILDINGS);
 const CAMPUS_COLOR = '#e7e1d6';
 const CONTEXT_COLOR = '#b7b1a4';
-const GROUND_REACH = 240;
 
 function isContextBuilding(building) {
   return building.role === 'context';
@@ -102,28 +101,17 @@ function terrainVertex(col, row) {
   };
 }
 
-function skirtColor(direction, point) {
-  if (direction === 'west' && point.y < 0.5) return COVER_COLOR.water;
-  if (direction === 'north') return point.color;
-  return point.color;
-}
-
 function Terrain() {
   const geometry = useMemo(() => {
     const { cols, rows } = MAP_PRACTICE_TERRAIN;
     const positions = [];
     const colors = [];
     const indices = [];
-    const add = (x, y, z, color) => {
-      const index = positions.length / 3;
-      positions.push(x, y, z);
-      colors.push(color[0], color[1], color[2]);
-      return index;
-    };
     for (let row = 0; row < rows; row += 1) {
       for (let col = 0; col < cols; col += 1) {
         const point = terrainVertex(col, row);
-        add(point.x, point.y, point.z, point.color);
+        positions.push(point.x, point.y, point.z);
+        colors.push(point.color[0], point.color[1], point.color[2]);
       }
     }
     for (let row = 0; row < rows - 1; row += 1) {
@@ -135,53 +123,6 @@ function Terrain() {
         indices.push(a, c, b, b, c, d);
       }
     }
-
-    const addQuad = (innerA, innerB, outerA, outerB) => {
-      const ia = add(innerA.x, innerA.y, innerA.z, innerA.color);
-      const ib = add(innerB.x, innerB.y, innerB.z, innerB.color);
-      const oa = add(outerA.x, outerA.y, outerA.z, outerA.color);
-      const ob = add(outerB.x, outerB.y, outerB.z, outerB.color);
-      indices.push(ia, ib, oa, oa, ib, ob);
-    };
-    const extend = (point, direction) => {
-      const next = { ...point, color: skirtColor(direction, point) };
-      if (direction === 'west') next.x -= GROUND_REACH;
-      if (direction === 'east') next.x += GROUND_REACH;
-      if (direction === 'north') next.z -= GROUND_REACH;
-      if (direction === 'south') next.z += GROUND_REACH;
-      return next;
-    };
-
-    for (let row = 0; row < rows - 1; row += 1) {
-      const north = terrainVertex(0, row);
-      const south = terrainVertex(0, row + 1);
-      addQuad(north, south, extend(north, 'west'), extend(south, 'west'));
-      const eastNorth = terrainVertex(cols - 1, row);
-      const eastSouth = terrainVertex(cols - 1, row + 1);
-      addQuad(eastNorth, eastSouth, extend(eastNorth, 'east'), extend(eastSouth, 'east'));
-    }
-    for (let col = 0; col < cols - 1; col += 1) {
-      const west = terrainVertex(col, 0);
-      const east = terrainVertex(col + 1, 0);
-      addQuad(west, east, extend(west, 'north'), extend(east, 'north'));
-      const southWest = terrainVertex(col, rows - 1);
-      const southEast = terrainVertex(col + 1, rows - 1);
-      addQuad(southWest, southEast, extend(southWest, 'south'), extend(southEast, 'south'));
-    }
-
-    const corners = [
-      [0, 0, 'west', 'north'],
-      [cols - 1, 0, 'east', 'north'],
-      [0, rows - 1, 'west', 'south'],
-      [cols - 1, rows - 1, 'east', 'south'],
-    ];
-    corners.forEach(([col, row, across, along]) => {
-      const corner = terrainVertex(col, row);
-      const acrossPoint = extend(corner, across);
-      const alongPoint = extend(corner, along);
-      const far = extend(acrossPoint, along);
-      addQuad(corner, acrossPoint, alongPoint, far);
-    });
 
     const mesh = new THREE.BufferGeometry();
     mesh.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -196,6 +137,60 @@ function Terrain() {
   return (
     <mesh geometry={geometry} raycast={() => null}>
       <meshStandardMaterial vertexColors roughness={1} metalness={0} side={THREE.DoubleSide} />
+    </mesh>
+  );
+}
+
+function Sea() {
+  const { originX, originZ, cols, rows, stepX, stepZ } = MAP_PRACTICE_TERRAIN;
+  const width = (cols - 1) * stepX;
+  const depth = (rows - 1) * stepZ;
+  return (
+    <mesh
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={[originX + width / 2, 0.03, originZ + depth / 2]}
+      raycast={() => null}
+    >
+      <planeGeometry args={[width, depth]} />
+      <meshStandardMaterial color="#8eb8c9" roughness={0.35} metalness={0.04} />
+    </mesh>
+  );
+}
+
+function DaySky() {
+  const material = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 4;
+    canvas.height = 256;
+    const context = canvas.getContext('2d');
+    const gradient = context.createLinearGradient(0, 0, 0, 256);
+    gradient.addColorStop(0, '#8eb8dc');
+    gradient.addColorStop(0.42, '#c5d9ea');
+    gradient.addColorStop(0.78, '#e7eef4');
+    gradient.addColorStop(1, '#d7e3ea');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 4, 256);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearFilter;
+    const next = new THREE.MeshBasicMaterial({
+      map: texture,
+      side: THREE.BackSide,
+      depthWrite: false,
+    });
+    next.userData.texture = texture;
+    return next;
+  }, []);
+
+  useEffect(() => () => {
+    material.userData.texture.dispose();
+    material.dispose();
+  }, [material]);
+
+  return (
+    <mesh frustumCulled={false} material={material}>
+      <sphereGeometry args={[900, 48, 32]} />
     </mesh>
   );
 }
@@ -368,9 +363,11 @@ function Building({ building, base, selected, onSelect }) {
 function PracticeScene({ selectedId, onSelect }) {
   return (
     <>
-      <color attach="background" args={['#d5e4ef']} />
+      <color attach="background" args={['#c5d9ea']} />
       <hemisphereLight args={['#f7fbff', '#c5bfb2', 0.72]} />
       <directionalLight position={[-40, 55, -24]} intensity={1.45} />
+      <DaySky />
+      <Sea />
       <Terrain />
       {MAP_PRACTICE_BUILDINGS.map((building) => (
         <Building
@@ -430,7 +427,7 @@ export default function MapPracticePage() {
         </div>
         <p className="map-practice__note">
           拖曳可以旋轉，滾輪可以拉近，右鍵拖曳可以平移。畫面是西子灣 60 棟 OpenStreetMap 建物輪廓，海工館是 Blender 匯出的模型。
-          地面有坡度，西邊的海和北邊的山延伸到畫面外。未命名的輪廓留作校園量體，7-Eleven、沙灘會館和港務公司壓成校區外的矮背景。校園量體用同一種淺色。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
+          地面有坡度，高程接到西邊的海面和北邊的柴山，海平面是一塊平的水面。未命名的輪廓留作校園量體，7-Eleven、沙灘會館和港務公司壓成校區外的矮背景。校園量體用同一種淺色。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
         </p>
         <div>
           <p className="map-practice__summary">{selected.place || selected.name}</p>
