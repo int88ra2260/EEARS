@@ -25,29 +25,17 @@ function frameOf(buildings) {
 }
 
 const SCENE_FRAME = frameOf(MAP_PRACTICE_BUILDINGS);
+const CAMPUS_COLOR = '#e7e1d6';
+const CONTEXT_COLOR = '#b7b1a4';
+const GROUND_REACH = 240;
 
-function hashString(value) {
-  let hash = 2166136261;
-  const text = String(value);
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
+function isContextBuilding(building) {
+  return building.role === 'context';
 }
 
-function buildingColor(id) {
-  const hash = hashString(id);
-  const hue = hash % 360;
-  const saturation = (46 + ((hash >>> 9) % 32)) / 100;
-  const lightness = (46 + ((hash >>> 18) % 18)) / 100;
-  const chroma = saturation * Math.min(lightness, 1 - lightness);
-  const channel = (offset) => {
-    const k = (offset + hue / 30) % 12;
-    const value = lightness - chroma * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-    return Math.round(value * 255).toString(16).padStart(2, '0');
-  };
-  return `#${channel(0)}${channel(8)}${channel(4)}`;
+function massingHeight(building) {
+  if (!isContextBuilding(building)) return building.size[1];
+  return Math.min(building.size[1] * 0.35, 0.48);
 }
 
 const COVER_RANK = { forest: 1, scrub: 2, grass: 3, beach: 4, water: 5 };
@@ -101,27 +89,43 @@ function buildingBase(building) {
   );
 }
 
+function terrainVertex(col, row) {
+  const { cols, originX, originZ, stepX, stepZ, heights } = MAP_PRACTICE_TERRAIN;
+  const x = originX + col * stepX;
+  const z = originZ + row * stepZ;
+  const height = heights[row * cols + col];
+  return {
+    x,
+    y: height,
+    z,
+    color: coverColor(x, z) || elevationColor(height),
+  };
+}
+
+function skirtColor(direction, point) {
+  if (direction === 'west' && point.y < 0.5) return COVER_COLOR.water;
+  if (direction === 'north') return point.color;
+  return point.color;
+}
+
 function Terrain() {
   const geometry = useMemo(() => {
-    const { cols, rows, originX, originZ, stepX, stepZ, heights } = MAP_PRACTICE_TERRAIN;
-    const positions = new Float32Array(cols * rows * 3);
-    const colors = new Float32Array(cols * rows * 3);
+    const { cols, rows } = MAP_PRACTICE_TERRAIN;
+    const positions = [];
+    const colors = [];
+    const indices = [];
+    const add = (x, y, z, color) => {
+      const index = positions.length / 3;
+      positions.push(x, y, z);
+      colors.push(color[0], color[1], color[2]);
+      return index;
+    };
     for (let row = 0; row < rows; row += 1) {
       for (let col = 0; col < cols; col += 1) {
-        const index = row * cols + col;
-        const x = originX + col * stepX;
-        const z = originZ + row * stepZ;
-        const height = heights[index];
-        positions[index * 3] = x;
-        positions[index * 3 + 1] = height;
-        positions[index * 3 + 2] = z;
-        const color = coverColor(x, z) || elevationColor(height);
-        colors[index * 3] = color[0];
-        colors[index * 3 + 1] = color[1];
-        colors[index * 3 + 2] = color[2];
+        const point = terrainVertex(col, row);
+        add(point.x, point.y, point.z, point.color);
       }
     }
-    const indices = [];
     for (let row = 0; row < rows - 1; row += 1) {
       for (let col = 0; col < cols - 1; col += 1) {
         const a = row * cols + col;
@@ -131,9 +135,57 @@ function Terrain() {
         indices.push(a, c, b, b, c, d);
       }
     }
+
+    const addQuad = (innerA, innerB, outerA, outerB) => {
+      const ia = add(innerA.x, innerA.y, innerA.z, innerA.color);
+      const ib = add(innerB.x, innerB.y, innerB.z, innerB.color);
+      const oa = add(outerA.x, outerA.y, outerA.z, outerA.color);
+      const ob = add(outerB.x, outerB.y, outerB.z, outerB.color);
+      indices.push(ia, ib, oa, oa, ib, ob);
+    };
+    const extend = (point, direction) => {
+      const next = { ...point, color: skirtColor(direction, point) };
+      if (direction === 'west') next.x -= GROUND_REACH;
+      if (direction === 'east') next.x += GROUND_REACH;
+      if (direction === 'north') next.z -= GROUND_REACH;
+      if (direction === 'south') next.z += GROUND_REACH;
+      return next;
+    };
+
+    for (let row = 0; row < rows - 1; row += 1) {
+      const north = terrainVertex(0, row);
+      const south = terrainVertex(0, row + 1);
+      addQuad(north, south, extend(north, 'west'), extend(south, 'west'));
+      const eastNorth = terrainVertex(cols - 1, row);
+      const eastSouth = terrainVertex(cols - 1, row + 1);
+      addQuad(eastNorth, eastSouth, extend(eastNorth, 'east'), extend(eastSouth, 'east'));
+    }
+    for (let col = 0; col < cols - 1; col += 1) {
+      const west = terrainVertex(col, 0);
+      const east = terrainVertex(col + 1, 0);
+      addQuad(west, east, extend(west, 'north'), extend(east, 'north'));
+      const southWest = terrainVertex(col, rows - 1);
+      const southEast = terrainVertex(col + 1, rows - 1);
+      addQuad(southWest, southEast, extend(southWest, 'south'), extend(southEast, 'south'));
+    }
+
+    const corners = [
+      [0, 0, 'west', 'north'],
+      [cols - 1, 0, 'east', 'north'],
+      [0, rows - 1, 'west', 'south'],
+      [cols - 1, rows - 1, 'east', 'south'],
+    ];
+    corners.forEach(([col, row, across, along]) => {
+      const corner = terrainVertex(col, row);
+      const acrossPoint = extend(corner, across);
+      const alongPoint = extend(corner, along);
+      const far = extend(acrossPoint, along);
+      addQuad(corner, acrossPoint, alongPoint, far);
+    });
+
     const mesh = new THREE.BufferGeometry();
-    mesh.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    mesh.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    mesh.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    mesh.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     mesh.setIndex(indices);
     mesh.computeVertexNormals();
     return mesh;
@@ -178,17 +230,13 @@ function ModelBuilding({ building, base, selected, onSelect }) {
   const { scene } = useGLTF(building.model);
   const fitted = useMemo(() => {
     const clone = scene.clone(true);
-    const tint = new THREE.Color(buildingColor(building.id));
     clone.traverse((node) => {
-      if (!node.isMesh || !node.material) return;
-      const paint = (material) => {
-        const next = material.clone();
-        if (next.color) next.color.copy(tint);
-        return next;
-      };
-      node.material = Array.isArray(node.material)
-        ? node.material.map(paint)
-        : paint(node.material);
+      if (!node.isMesh) return;
+      node.material = new THREE.MeshStandardMaterial({
+        color: CAMPUS_COLOR,
+        roughness: 0.92,
+        metalness: 0,
+      });
     });
     const bounds = new THREE.Box3().setFromObject(clone);
     const center = bounds.getCenter(new THREE.Vector3());
@@ -198,7 +246,7 @@ function ModelBuilding({ building, base, selected, onSelect }) {
       size,
       offset: [-center.x, -bounds.min.y, -center.z],
     };
-  }, [building.id, scene]);
+  }, [scene]);
   const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
   const active = selected || hovered;
   const scale = building.modelScale || 1;
@@ -234,7 +282,8 @@ function ModelBuilding({ building, base, selected, onSelect }) {
 
 function FootprintBuilding({ building, base, selected, onSelect }) {
   const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
-  const height = building.size[1];
+  const quiet = isContextBuilding(building);
+  const height = massingHeight(building);
   const geometry = useMemo(() => {
     const shape = new THREE.Shape();
     building.footprint.forEach(([x, z], index) => {
@@ -253,14 +302,18 @@ function FootprintBuilding({ building, base, selected, onSelect }) {
 
   return (
     <group>
-      <mesh geometry={geometry} position={[0, base + 0.04, 0]} {...pointerProps}>
+      <mesh
+        geometry={geometry}
+        position={[0, base + 0.04, 0]}
+        {...(quiet ? { raycast: () => null } : pointerProps)}
+      >
         <meshStandardMaterial
-          color={buildingColor(building.id)}
-          emissive={active ? '#ffffff' : '#000000'}
-          emissiveIntensity={selected ? 0.28 : hovered ? 0.14 : 0}
+          color={quiet ? CONTEXT_COLOR : CAMPUS_COLOR}
+          emissive={active && !quiet ? '#ffffff' : '#000000'}
+          emissiveIntensity={!quiet && selected ? 0.28 : !quiet && hovered ? 0.14 : 0}
         />
       </mesh>
-      {(selected || hovered) && (
+      {!quiet && (selected || hovered) && (
         <Html
           position={[x, base + height + 0.45, z]}
           center
@@ -294,7 +347,7 @@ function Building({ building, base, selected, onSelect }) {
       <mesh>
         <boxGeometry args={[width, height, depth]} />
         <meshStandardMaterial
-          color={buildingColor(building.id)}
+          color={CAMPUS_COLOR}
           emissive={active ? '#ffffff' : '#000000'}
           emissiveIntensity={selected ? 0.28 : hovered ? 0.14 : 0}
         />
@@ -316,7 +369,6 @@ function PracticeScene({ selectedId, onSelect }) {
   return (
     <>
       <color attach="background" args={['#d5e4ef']} />
-      <fog attach="fog" args={['#d5e4ef', SCENE_FRAME.span * 0.62, SCENE_FRAME.span * 1.35]} />
       <hemisphereLight args={['#f7fbff', '#c5bfb2', 0.72]} />
       <directionalLight position={[-40, 55, -24]} intensity={1.45} />
       <Terrain />
@@ -378,7 +430,7 @@ export default function MapPracticePage() {
         </div>
         <p className="map-practice__note">
           拖曳可以旋轉，滾輪可以拉近，右鍵拖曳可以平移。畫面是西子灣 60 棟 OpenStreetMap 建物輪廓，海工館是 Blender 匯出的模型。
-          地面有坡度，林地、草地、沙灘和水面依地圖著色。建物顏色沒有規定，每棟隨機著色。1 單位是 10 公尺。右側是有名字的建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
+          地面有坡度，西邊的海和北邊的山延伸到畫面外。未命名的輪廓留作校園量體，7-Eleven、沙灘會館和港務公司壓成校區外的矮背景。校園量體用同一種淺色。1 單位是 10 公尺。右側是有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。
         </p>
         <div>
           <p className="map-practice__summary">{selected.place || selected.name}</p>
@@ -398,7 +450,7 @@ export default function MapPracticePage() {
                 aria-pressed={building.id === selected.id}
                 onClick={() => setSelectedId(building.id)}
               >
-                <span className="map-practice__swatch" style={{ background: buildingColor(building.id) }} />
+                <span className="map-practice__swatch" style={{ background: CAMPUS_COLOR }} />
                 {building.place || building.name}
               </button>
             </li>
