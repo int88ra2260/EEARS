@@ -11,12 +11,14 @@ const {
   requirePermission,
   P,
 } = require('../middlewares/auth');
+const { studentAuthMiddleware, requireStudentEmailVerified } = require('../middlewares/studentAuth');
 
 const learningPartnerAdminAuth = [
   authMiddleware,
   adminExecutiveOrDeputyMiddleware,
   requirePermission(P.CAN_MANAGE_LEARNING_PARTNER_ADMIN, '需要學習有伴團體報名管理權限'),
 ];
+const learningPartnerStudentAuth = [studentAuthMiddleware, requireStudentEmailVerified];
 const { sendEmail } = require('../config/email');
 const { personNamesMatch } = require('../utils/personName');
 const emailQueue = require('../utils/emailQueue');
@@ -25,6 +27,8 @@ const { getActiveRegistrationSemester } = require('../utils/englishTestRegistrat
 const englishTestRegistrationService = require('../services/englishTestRegistrationService');
 const { getLearningPartnerFunnel } = require('../services/learningPartnerFunnelService');
 const { getLearningPartnerOutcomeComparison } = require('../services/learningPartnerOutcomeService');
+const learningPartnerRewardAccountService = require('../services/learningPartnerRewardAccountService');
+const auditLogService = require('../services/auditLogService');
 
 // 輔助函數：取得設定值
 async function getSetting(key, defaultValue) {
@@ -1208,6 +1212,145 @@ router.get('/admin/learning-partner/export', ...learningPartnerAdminAuth, async 
     return res.status(500).json({
       error: '匯出時發生錯誤',
       code: 'LP_INTERNAL_ERROR'
+    });
+  }
+});
+
+// --- 名次獎獲獎通知／帳戶填寫 ---
+
+router.post('/admin/learning-partner/reward-accounts/notify', ...learningPartnerAdminAuth, async (req, res) => {
+  try {
+    const result = await learningPartnerRewardAccountService.notifyRankAwardWinners({
+      semester: req.body?.semester,
+      deadlineDate: req.body?.deadlineDate,
+      requestId: req.requestId,
+    });
+
+    auditLogService.logAuditAsync({
+      module: 'learning_partner',
+      action: 'reward_account_notify',
+      entityType: 'LearningPartnerRewardAccountBatch',
+      entityId: result.batchId,
+      targetSummary: `semester=${result.semester} queued=${result.queued}`,
+      afterData: {
+        semester: result.semester,
+        batchId: result.batchId,
+        recipientCount: result.recipientCount,
+        queued: result.queued,
+        skippedNoEmail: result.skippedNoEmail,
+        deadlineDisplay: result.deadlineDisplay,
+      },
+      req,
+    });
+
+    return res.json({
+      message: `已排入 ${result.queued} 封獲獎通知信`,
+      ...result,
+      records: undefined,
+    });
+  } catch (error) {
+    const status = error.status || 500;
+    if (status >= 500) console.error('寄送獲獎通知錯誤:', error);
+    return res.status(status).json({
+      error: error.message || '寄送獲獎通知失敗',
+      code: error.code || 'LP_INTERNAL_ERROR',
+    });
+  }
+});
+
+router.get('/admin/learning-partner/reward-accounts', ...learningPartnerAdminAuth, async (req, res) => {
+  try {
+    const result = await learningPartnerRewardAccountService.listRewardAccounts({
+      semester: req.query.semester,
+      status: req.query.status || 'all',
+    });
+    return res.json(result);
+  } catch (error) {
+    const status = error.status || 500;
+    if (status >= 500) console.error('查詢帳戶填寫狀態錯誤:', error);
+    return res.status(status).json({
+      error: error.message || '查詢失敗',
+      code: error.code || 'LP_INTERNAL_ERROR',
+    });
+  }
+});
+
+router.get('/admin/learning-partner/reward-accounts/export', ...learningPartnerAdminAuth, async (req, res) => {
+  try {
+    const { fileName, csv, rowCount } = await learningPartnerRewardAccountService.exportRewardAccountsCsv({
+      semester: req.query.semester,
+    });
+
+    logExportAudit(req, {
+      module: 'learning_partner',
+      action: 'learning_partner_reward_accounts_export',
+      entityType: 'LearningPartnerRewardAccountExport',
+      entityId: `reward-accounts:${req.query.semester || ''}`,
+      exportType: 'csv',
+      reportType: 'learning_partner_reward_accounts',
+      rowCount,
+      filters: { semester: req.query.semester || null },
+      fileName,
+    });
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    return res.send(csv);
+  } catch (error) {
+    const status = error.status || 500;
+    if (status >= 500) console.error('匯出帳戶填寫資料錯誤:', error);
+    return res.status(status).json({
+      error: error.message || '匯出失敗',
+      code: error.code || 'LP_INTERNAL_ERROR',
+    });
+  }
+});
+
+router.get('/learning-partner/reward-accounts/mine', ...learningPartnerStudentAuth, async (req, res) => {
+  try {
+    const data = await learningPartnerRewardAccountService.listMyRewardAccounts(req.studentAccount.studentId);
+    return res.json({ data });
+  } catch (error) {
+    console.error('查詢學生獲獎帳戶清單錯誤:', error);
+    return res.status(500).json({
+      error: '查詢失敗',
+      code: 'LP_INTERNAL_ERROR',
+    });
+  }
+});
+
+router.get('/learning-partner/reward-accounts/mine/current', ...learningPartnerStudentAuth, async (req, res) => {
+  try {
+    const data = await learningPartnerRewardAccountService.getMyRewardAccount({
+      studentId: req.studentAccount.studentId,
+      semester: req.query.semester || null,
+      id: req.query.id || null,
+    });
+    return res.json({ data });
+  } catch (error) {
+    const status = error.status || 500;
+    if (status >= 500) console.error('查詢學生獲獎帳戶錯誤:', error);
+    return res.status(status).json({
+      error: error.message || '查詢失敗',
+      code: error.code || 'LP_INTERNAL_ERROR',
+    });
+  }
+});
+
+router.put('/learning-partner/reward-accounts/mine/:id', ...learningPartnerStudentAuth, async (req, res) => {
+  try {
+    const data = await learningPartnerRewardAccountService.submitMyRewardAccount({
+      studentId: req.studentAccount.studentId,
+      id: req.params.id,
+      payload: req.body || {},
+    });
+    return res.json({ message: '帳戶資料已送出', data });
+  } catch (error) {
+    const status = error.status || 500;
+    if (status >= 500) console.error('提交獲獎帳戶資料錯誤:', error);
+    return res.status(status).json({
+      error: error.message || '提交失敗',
+      code: error.code || 'LP_INTERNAL_ERROR',
     });
   }
 });

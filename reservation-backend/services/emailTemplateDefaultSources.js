@@ -648,6 +648,18 @@ Center for EMI Teaching Excellence
 `,
   },
 
+  learningPartnerRewardAccountNotice: {
+    subject: '獲獎通知暨帳戶資料填寫_學習有伴培力英檢獎勵專案',
+    body: `同學您好：
+
+恭喜您的團隊榮獲本學期「學習有伴培力英檢獎勵專案」第 {{rank}} 名，取得獎勵資格。
+
+本中心即將辦理獎勵金核銷作業，請於 {{deadlineDisplay}}前 至系統完成本人帳戶資料填寫與確認（連結：{{formLink}}）。請於期限內完成相關資料登錄。逾期未完成者，視同放棄本次獎勵金領取資格，相關獎勵名額不再辦理遞補。感謝您的參與，並再次恭喜獲獎！
+
+國立中山大學西灣學院全英語卓越教學中心 敬上
+`,
+  },
+
   classCreditAllocationReminder: {
     subject: '【英語中心】{{semester}} 課堂加分時數分配提醒',
     body: `親愛的 {{studentName}}（{{studentId}}）您好，

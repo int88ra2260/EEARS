@@ -10,6 +10,7 @@ import LearningPartnerTeamsPagination from './learning-partner/LearningPartnerTe
 import LearningPartnerTeamDetailModal from './learning-partner/LearningPartnerTeamDetailModal';
 import LearningPartnerTeamRankingPanel from './learning-partner/LearningPartnerTeamRankingPanel';
 import LearningPartnerFunnelPanel from './learning-partner/LearningPartnerFunnelPanel';
+import LearningPartnerRewardAccountPanel from './learning-partner/LearningPartnerRewardAccountPanel';
 
 export default function LearningPartnerManagement({ token, accessProfile }) {
   const lp = useLearningPartnerManagement(token);
@@ -54,6 +55,14 @@ export default function LearningPartnerManagement({ token, accessProfile }) {
           semester={lp.rankingSemester}
           onSemesterChange={lp.setSemesterFilter}
           showWorkflowHint
+        />
+      )}
+
+      {lp.adminView === 'rewardAccounts' && (
+        <LearningPartnerRewardAccountPanel
+          token={token}
+          semester={lp.rankingSemester}
+          onSemesterChange={lp.setSemesterFilter}
         />
       )}
 

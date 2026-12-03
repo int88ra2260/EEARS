@@ -138,6 +138,7 @@ const StudentLoginPage = lazy(() => import('./pages/student/StudentLoginPage'));
 const StudentForgotPasswordPage = lazy(() => import('./pages/student/StudentForgotPasswordPage'));
 const StudentRegisterPage = lazy(() => import('./pages/student/StudentRegisterPage'));
 const StudentAccountPage = lazy(() => import('./pages/student/StudentAccountPage'));
+const LearningPartnerRewardAccountPage = lazy(() => import('./pages/student/LearningPartnerRewardAccountPage'));
 const EnglishLearningPassportSubmissionPage = lazy(() => import('./pages/student/EnglishLearningPassportSubmissionPage'));
 const EnglishLearningPassportCertificationPage = lazy(() => import('./pages/student/EnglishLearningPassportCertificationPage'));
 const EnglishLearningPassportsAdminPage = lazy(() => import('./pages/admin/EnglishLearningPassportsAdminPage'));
@@ -716,6 +717,7 @@ function AppContent() {
             <Route path="/student/forgot-password" element={<StudentForgotPasswordPage />} />
             <Route path="/student/register" element={<StudentRegisterPage />} />
             <Route path="/student/account" element={<RequireStudentAuth><StudentAccountPage /></RequireStudentAuth>} />
+            <Route path="/student/learning-partner/reward-account" element={<RequireStudentAuth><LearningPartnerRewardAccountPage /></RequireStudentAuth>} />
             <Route path="/student/progress" element={<RequireStudentAuth><StudentProgressPage /></RequireStudentAuth>} />
             <Route path="/student/speaking-portfolio" element={<RequireStudentAuth><SpeakingPortfolioPage /></RequireStudentAuth>} />
             <Route path="/student/class-credit-allocation" element={<RequireStudentAuth><ClassCreditAllocationPage /></RequireStudentAuth>} />

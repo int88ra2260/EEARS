@@ -312,6 +312,7 @@ export default function LearningPartnerTeamRankingPanel({
             <li>至「培力英檢資料匯入」完成成績與出席資料匯入（聽讀說寫分數、出席狀態）</li>
             <li>確認團體報名狀態為「已完成」（全員同意）</li>
             <li>選擇學期後按「重新計算名次」，系統會計算積分排名、出席獎勵與個人特別獎</li>
+            <li>確認名次獎後，到「獲獎帳戶」分頁輸入截止日並一鍵寄送獲獎通知</li>
           </ol>
           <div className="small text-muted">
             名次結果會同步顯示於班級 BESTEP 總覽的「團體報名」欄位。

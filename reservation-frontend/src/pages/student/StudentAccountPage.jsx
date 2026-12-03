@@ -13,6 +13,7 @@ import {
 import { saveStudentSession } from '../../utils/studentSession';
 import { fetchMySemesterSurveys } from '../../services/surveyPublicApi';
 import { fetchMyStudentFeedbackAttention, STUDENT_FEEDBACK_SEEN_EVENT } from '../../services/studentFeedbackApi';
+import { fetchMyRewardAccounts } from '../../services/learningPartnerRewardAccountApi';
 import useCampusSso from '../../hooks/useCampusSso';
 import useStudentSession from '../../hooks/useStudentSession';
 import { safeStudentNext } from '../../utils/studentSession';
@@ -174,6 +175,7 @@ export default function StudentAccountPage() {
   const [surveyDetail, setSurveyDetail] = useState('查詢本學期是否已填');
   const [openPanel, setOpenPanel] = useState(null);
   const [feedbackAttention, setFeedbackAttention] = useState(0);
+  const [rewardAccountShortcut, setRewardAccountShortcut] = useState(null);
 
   const refreshFeedbackAttention = useCallback(() => {
     if (!student?.emailVerifiedAt) {
@@ -256,6 +258,41 @@ export default function StudentAccountPage() {
     };
   }, [student?.emailVerifiedAt]);
 
+  useEffect(() => {
+    if (!student?.emailVerifiedAt) {
+      setRewardAccountShortcut(null);
+      return undefined;
+    }
+    let cancelled = false;
+    fetchMyRewardAccounts()
+      .then((list) => {
+        if (cancelled) return;
+        const actionable = (list || []).filter((item) => item.status === 'pending' || item.status === 'submitted');
+        if (!actionable.length) {
+          setRewardAccountShortcut(null);
+          return;
+        }
+        const pendingCount = actionable.filter((item) => item.status === 'pending').length;
+        const first = actionable[0];
+        setRewardAccountShortcut({
+          to: `/student/learning-partner/reward-account?semester=${encodeURIComponent(first.semester)}`,
+          title: '獲獎帳戶填寫',
+          short: '獲獎帳戶',
+          detail: pendingCount > 0
+            ? `尚有 ${pendingCount} 筆待填寫（截止前請完成）`
+            : '可查看或修正已送出的帳戶資料',
+          icon: 'award',
+          showDot: pendingCount > 0,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setRewardAccountShortcut(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [student?.emailVerifiedAt]);
+
   const shortcuts = [
     BOOKING_SHORTCUT,
     {
@@ -267,6 +304,7 @@ export default function StudentAccountPage() {
     },
     ...BASE_SHORTCUTS.slice(0, 4),
     ...(englishTestMode === 'hidden' ? [] : [ENGLISH_TEST_SHORTCUTS[englishTestMode]]),
+    ...(rewardAccountShortcut ? [rewardAccountShortcut] : []),
     BASE_SHORTCUTS[4],
   ];
 
@@ -359,7 +397,7 @@ export default function StudentAccountPage() {
           >
             <span className="student-account__app-icon">
               <AppIcon name={item.icon} />
-              {item.to === '/survey/choice' && surveyDetail.startsWith('再次預約前需填') ? (
+              {(item.showDot || (item.to === '/survey/choice' && surveyDetail.startsWith('再次預約前需填'))) ? (
                 <span className="student-account__app-dot" aria-hidden="true" />
               ) : null}
             </span>

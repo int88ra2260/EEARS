@@ -38,6 +38,11 @@ const GATES = [
     title: '我的帳號',
     detail: '查看帳號和收信信箱前，請先登入。',
   },
+  {
+    match: (path) => path.startsWith('/student/learning-partner/reward-account'),
+    title: '獲獎帳戶填寫',
+    detail: '學習有伴名次獎帳戶資料填寫須以獲獎學號登入後才能送出。',
+  },
 ];
 
 function gateFor(pathname) {

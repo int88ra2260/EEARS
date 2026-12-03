@@ -60,3 +60,31 @@ export async function exportLearningPartnerTeamsCsv(token) {
 export function downloadLearningPartnerExport(blob, fileName) {
   downloadBlob(blob, fileName);
 }
+
+export async function notifyLearningPartnerRewardAccounts(token, { semester, deadlineDate }) {
+  const res = await fetchClient(`${BASE}/reward-accounts/notify`, {
+    method: 'POST',
+    headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ semester, deadlineDate }),
+  });
+  return throwIfNotOk(res, '寄送獲獎通知失敗');
+}
+
+export async function fetchLearningPartnerRewardAccounts(token, { semester, status = 'all' } = {}) {
+  const qs = new URLSearchParams({
+    semester: String(semester || ''),
+    status: String(status || 'all'),
+  });
+  const res = await fetchClient(`${BASE}/reward-accounts?${qs}`, { headers: authHeaders(token) });
+  return throwIfNotOk(res, '載入帳戶填寫狀態失敗');
+}
+
+export async function exportLearningPartnerRewardAccountsCsv(token, semester) {
+  const qs = new URLSearchParams({ semester: String(semester || '') });
+  const res = await fetchClient(`${BASE}/reward-accounts/export?${qs}`, { headers: authHeaders(token) });
+  if (!res.ok) {
+    const data = await parseJson(res);
+    throw new Error(data.error || '匯出失敗');
+  }
+  return res.blob();
+}

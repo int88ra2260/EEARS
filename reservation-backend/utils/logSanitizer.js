@@ -24,6 +24,12 @@ const SENSITIVE_KEYS = new Set([
   'bearertoken',
   'answersjson',
   'rawpayload',
+  'postaccountnumber',
+  'bankaccountnumber',
+  'postofficecode',
+  'banknameandcode',
+  'bankbranchnameandcode',
+  'householdaddress',
 ]);
 
 // maskEmail / maskPhone / maskIdNumber 由 piiMask.js 提供

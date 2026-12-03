@@ -10,7 +10,7 @@ import {
 } from '../services/learningPartnerAdminApi';
 
 const LIMIT = 20;
-const VALID_ADMIN_VIEWS = new Set(['teams', 'funnel', 'ranking']);
+const VALID_ADMIN_VIEWS = new Set(['teams', 'funnel', 'ranking', 'rewardAccounts']);
 
 function readLpViewFromSearch(search) {
   const view = new URLSearchParams(search).get('lpView');

@@ -33,6 +33,7 @@ const EnglishTestStudentIdCardRosterUpload = require('./EnglishTestStudentIdCard
 const EnglishTestStudentIdCardRosterEntry = require('./EnglishTestStudentIdCardRosterEntry');
 const LearningPartnerTeam = require('./LearningPartnerTeam');
 const LearningPartnerTeamMember = require('./LearningPartnerTeamMember');
+const LearningPartnerRewardAccount = require('./LearningPartnerRewardAccount');
 const BestepAttendance = require('./BestepAttendance');
 const BestepExamScore = require('./BestepExamScore');
 const BestepExamSession = require('./BestepExamSession');
@@ -348,6 +349,15 @@ LearningPartnerTeam.hasMany(BestepTeamRanking, {
   as: 'rankings'
 });
 
+LearningPartnerRewardAccount.belongsTo(LearningPartnerTeam, {
+  foreignKey: 'teamId',
+  as: 'team',
+});
+LearningPartnerTeam.hasMany(LearningPartnerRewardAccount, {
+  foreignKey: 'teamId',
+  as: 'rewardAccounts',
+});
+
 // 英語學習歷程中心 legacy 英檢資料關聯
 EtSemester.hasMany(EtEnrollmentSnapshot, { foreignKey: 'semesterId' });
 EtEnrollmentSnapshot.belongsTo(EtSemester, { foreignKey: 'semesterId' });
@@ -454,6 +464,7 @@ module.exports = {
   EnglishTestStudentIdCardRosterEntry,
   LearningPartnerTeam,
   LearningPartnerTeamMember,
+  LearningPartnerRewardAccount,
   BestepAttendance,
   BestepExamScore,
   BestepExamSession,

@@ -44,6 +44,17 @@ export default function LearningPartnerAdminTabs({
           團體名次
         </button>
       </li>
+      <li className="nav-item" role="presentation">
+        <button
+          type="button"
+          className={`nav-link ${adminView === 'rewardAccounts' ? 'active' : ''}`}
+          onClick={() => onViewChange('rewardAccounts')}
+          role="tab"
+          aria-selected={adminView === 'rewardAccounts'}
+        >
+          獲獎帳戶
+        </button>
+      </li>
     </ul>
   );
 }
