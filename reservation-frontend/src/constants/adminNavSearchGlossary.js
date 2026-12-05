@@ -112,6 +112,16 @@ export const ADMIN_NAV_SEARCH_GLOSSARY = {
     'BESTEP 數據分析',
     '數據分析',
   ],
+  'english-test-rewards': [
+    '培力英檢獎勵',
+    '一般英檢',
+    '英語文測驗',
+    '獎勵金',
+    '成績單',
+    '出納',
+    '補助',
+    'BESTEP',
+  ],
   'learning-outcomes': ['學習成果', '學習歷程', '護照', '成效', 'LA', 'B2', 'CEFR'],
   'learning-journey': [
     'LJ',
