@@ -80,6 +80,7 @@ export function isNavItemVisible(visibility, c) {
         !!(set && set.has && (
           set.has(P.CAN_VIEW_ENGLISH_TEST_METRICS) ||
           set.has(P.CAN_VIEW_ENGLISH_TESTS) ||
+          set.has(P.CAN_MANAGE_ENGLISH_TEST_REWARDS) ||
           set.has(P.CAN_MANAGE_LEARNING_PARTNER_ADMIN)
         ));
       return c.hasAdminRights || canEnglish;
@@ -463,6 +464,15 @@ export const ADMIN_NAV_SECTIONS = [
         visibility: 'perm:can_view_english_tests',
         pageTitle: '培力英檢管理',
         breadcrumbLabel: '培力英檢管理',
+      },
+      {
+        id: 'english-test-rewards',
+        label: '英檢獎勵',
+        path: '/admin/english-test-rewards',
+        matchPrefixes: ['/admin/english-test-rewards'],
+        visibility: 'perm:can_manage_english_test_rewards',
+        pageTitle: '英檢獎勵',
+        breadcrumbLabel: '英檢獎勵',
       },
       {
         id: 'bestep-import',

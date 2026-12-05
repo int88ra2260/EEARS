@@ -24,6 +24,7 @@ const StudentFeedback = require('./StudentFeedback');
 const StudentFeedbackMessage = require('./StudentFeedbackMessage');
 const StudentFeedbackEvent = require('./StudentFeedbackEvent');
 const StudentFeedbackRead = require('./StudentFeedbackRead');
+const EnglishTestRewardRecord = require('./EnglishTestRewardRecord');
 const StudentAccountPasswordReset = require('./StudentAccountPasswordReset');
 const ClassTeacher = require('./ClassTeacher');
 const EnglishTestRegistration = require('./EnglishTestRegistration');
@@ -455,6 +456,7 @@ module.exports = {
   StudentFeedbackMessage,
   StudentFeedbackEvent,
   StudentFeedbackRead,
+  EnglishTestRewardRecord,
   StudentAccountPasswordReset,
   ClassTeacher,
   EnglishTestRegistration,

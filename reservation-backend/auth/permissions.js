@@ -44,6 +44,7 @@ const P = {
   CAN_MANAGE_ENGLISH_TESTS: 'can_manage_english_tests',
   CAN_REVIEW_ENGLISH_TEST_REGISTRATIONS: 'can_review_english_test_registrations',
   CAN_EXPORT_ENGLISH_TEST_DATA: 'can_export_english_test_data',
+  CAN_MANAGE_ENGLISH_TEST_REWARDS: 'can_manage_english_test_rewards',
 
   // 黑名單 / 違規
   CAN_VIEW_BLACKLIST: 'can_view_blacklist',

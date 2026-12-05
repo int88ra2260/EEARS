@@ -248,6 +248,11 @@ export const ADMIN_ROUTE_ACCESS = [
   },
 
   {
+    pattern: '/admin/english-test-rewards',
+    label: '英檢獎勵',
+    anyPermissions: [P.CAN_MANAGE_ENGLISH_TEST_REWARDS],
+  },
+  {
     pattern: '/admin/english-test',
     label: '培力英檢管理',
     anyPermissions: [

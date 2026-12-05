@@ -47,6 +47,7 @@ const adminClassesRouter = require('./routes/adminClasses');
 const teacherRoutes = require('./routes/teacherRoutes');
 const adminRouter = require('./routes/adminRouter');
 const englishTestRegistrationRouter = require('./routes/englishTestRegistrationRouter');
+const englishTestRewardRouter = require('./routes/englishTestRewardRouter');
 const englishLearningPassportRouter = require('./routes/englishLearningPassportRouter');
 const adminEnglishLearningPassportRouter = require('./routes/adminEnglishLearningPassportRouter');
 const bestepRouter = require('./routes/bestepRouter');
@@ -143,6 +144,8 @@ app.use('/api/admin/class-credit-allocation', adminClassCreditAllocationRouter);
 app.use('/api', teacherRoutes);
 app.use('/api', adminRouter);
 app.use('/api', englishTestRegistrationRouter);
+app.use('/api/student/english-test-rewards', englishTestRewardRouter.studentRouter);
+app.use('/api/admin/english-test-rewards', englishTestRewardRouter.adminRouter);
 app.use('/api', englishLearningPassportRouter);
 // 週報路由需要在 adminEnglishLearningPassportRouter 之前，因為後者有全局 authMiddleware
 app.use('/api/admin/weekly-reports', adminWeeklyReportRouter);

@@ -125,6 +125,13 @@ describe('ADMIN_NAV_SECTIONS learning IA', () => {
     const learningOutcomesSection = ADMIN_NAV_SECTIONS.find((section) => section.id === 'learning-outcomes');
 
     expect(englishSection?.children?.map((child) => child.id)).toContain('english-registration');
+    expect(englishSection?.children?.map((child) => child.id)).toContain('english-test-rewards');
+    const ctx = buildNavContextFromAccessProfile(buildAccessProfile('', 'admin'));
+    expect(getAdminPageMeta('/admin/english-test-rewards', ctx)).toMatchObject({
+      sectionId: 'english',
+      groupLabel: '英檢與培力',
+      pageTitle: '英檢獎勵',
+    });
     expect(englishSection?.children?.map((child) => child.id)).not.toContain('english-learning-passport');
     expect(englishSection?.children?.map((child) => child.id)).not.toContain('learning-journey');
 
@@ -392,6 +399,7 @@ describe('getAdminBreadcrumbs', () => {
       '班級參與概況',
       '活動時數分配',
       '培力英檢管理',
+      '英檢獎勵',
       '英語實踐歷程護照',
       '英語學習歷程中心',
       'ESAP 口說診斷',

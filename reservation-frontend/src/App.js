@@ -139,6 +139,8 @@ const StudentForgotPasswordPage = lazy(() => import('./pages/student/StudentForg
 const StudentRegisterPage = lazy(() => import('./pages/student/StudentRegisterPage'));
 const StudentAccountPage = lazy(() => import('./pages/student/StudentAccountPage'));
 const LearningPartnerRewardAccountPage = lazy(() => import('./pages/student/LearningPartnerRewardAccountPage'));
+const EnglishTestRewardStudentGate = lazy(() => import('./pages/student/EnglishTestRewardPage'));
+const EnglishTestRewardAdminPage = lazy(() => import('./pages/admin/EnglishTestRewardAdminPage'));
 const EnglishLearningPassportSubmissionPage = lazy(() => import('./pages/student/EnglishLearningPassportSubmissionPage'));
 const EnglishLearningPassportCertificationPage = lazy(() => import('./pages/student/EnglishLearningPassportCertificationPage'));
 const EnglishLearningPassportsAdminPage = lazy(() => import('./pages/admin/EnglishLearningPassportsAdminPage'));
@@ -664,6 +666,7 @@ function AppContent() {
               <Route path="english-test-v2/*" element={<AdminLegacyRedirect to="/admin/learning-journey" fromLabel="英檢 v2（舊網址）" />} />
               <Route path="learning-journey-center/*" element={<AdminLegacyRedirect to="/admin/learning-journey" fromLabel="學習歷程中心（舊網址）" />} />
               <Route path="english-test/import" element={<EnglishTestImportHubPage />} />
+              <Route path="english-test-rewards" element={<EnglishTestRewardAdminPage />} />
               <Route path="import-center" element={<ImportCenterPage />} />
               <Route path="import-center/runs" element={<ImportRunHistoryPage />} />
               <Route path="learning-journey/import" element={<LearningJourneyImportHubPage />} />
@@ -718,6 +721,7 @@ function AppContent() {
             <Route path="/student/register" element={<StudentRegisterPage />} />
             <Route path="/student/account" element={<RequireStudentAuth><StudentAccountPage /></RequireStudentAuth>} />
             <Route path="/student/learning-partner/reward-account" element={<RequireStudentAuth><LearningPartnerRewardAccountPage /></RequireStudentAuth>} />
+            <Route path="/student/english-test-rewards" element={<EnglishTestRewardStudentGate />} />
             <Route path="/student/progress" element={<RequireStudentAuth><StudentProgressPage /></RequireStudentAuth>} />
             <Route path="/student/speaking-portfolio" element={<RequireStudentAuth><SpeakingPortfolioPage /></RequireStudentAuth>} />
             <Route path="/student/class-credit-allocation" element={<RequireStudentAuth><ClassCreditAllocationPage /></RequireStudentAuth>} />

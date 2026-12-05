@@ -93,6 +93,11 @@ export const IMPORT_CENTER_PRIMARY_HUBS = [
         path: '/admin/english-test?tab=roster',
         routeAccess: '/admin/english-test',
       },
+      {
+        label: '英檢獎勵舊資料',
+        path: '/admin/english-test-rewards',
+        routeAccess: '/admin/english-test-rewards',
+      },
     ],
   },
   {

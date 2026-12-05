@@ -17,6 +17,7 @@ Thumbs.db
 # Runtime data / PII (never commit)
 reservation-backend/uploads/
 reservation-backend/private-uploads/
+reservation-backend/private/
 reservation-backend/exports/
 reservation-frontend/exports/
 # Site view counter (runtime; deploy must preserve — see deploy-prod.yml)
