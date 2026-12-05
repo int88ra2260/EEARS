@@ -27,15 +27,25 @@ const LearningPartnerRewardAccount = sequelize.define('LearningPartnerRewardAcco
   },
   teamId: {
     type: DataTypes.INTEGER,
-    allowNull: false,
+    allowNull: true,
   },
   teamName: {
     type: DataTypes.STRING(100),
     allowNull: true,
   },
+  awardType: {
+    type: DataTypes.ENUM('rank', 'individual_special'),
+    allowNull: false,
+    defaultValue: 'rank',
+  },
+  isTest: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
   rank: {
     type: DataTypes.INTEGER,
-    allowNull: false,
+    allowNull: true,
   },
   rewardAmount: {
     type: DataTypes.INTEGER,
@@ -86,13 +96,26 @@ const LearningPartnerRewardAccount = sequelize.define('LearningPartnerRewardAcco
     type: DataTypes.DATE,
     allowNull: true,
   },
+  passbookImageFile: {
+    type: DataTypes.STRING(120),
+    allowNull: true,
+  },
+  passbookImageMime: {
+    type: DataTypes.STRING(50),
+    allowNull: true,
+  },
+  passbookImageUploadedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
 }, {
   tableName: 'learning_partner_reward_accounts',
   timestamps: true,
   indexes: [
-    { unique: true, fields: ['semester', 'studentId'] },
+    { unique: true, fields: ['semester', 'studentId', 'awardType'] },
     { fields: ['semester', 'rank'] },
     { fields: ['semester', 'submittedAt'] },
+    { fields: ['semester', 'isTest'] },
     { fields: ['notificationBatchId'] },
   ],
 });

@@ -29,6 +29,8 @@ const { getLearningPartnerFunnel } = require('../services/learningPartnerFunnelS
 const { getLearningPartnerOutcomeComparison } = require('../services/learningPartnerOutcomeService');
 const learningPartnerRewardAccountService = require('../services/learningPartnerRewardAccountService');
 const auditLogService = require('../services/auditLogService');
+const { passbookImageUpload } = require('../middlewares/passbookImageUpload');
+const { createMulterUploadErrorHandler } = require('../middlewares/multerUploadError');
 
 // 輔助函數：取得設定值
 async function getSetting(key, defaultValue) {
@@ -1258,6 +1260,47 @@ router.post('/admin/learning-partner/reward-accounts/notify', ...learningPartner
   }
 });
 
+router.post('/admin/learning-partner/reward-accounts/notify-demo', ...learningPartnerAdminAuth, async (req, res) => {
+  try {
+    const result = await learningPartnerRewardAccountService.notifyEmicenterDualAwardDemo({
+      semester: req.body?.semester,
+      deadlineDate: req.body?.deadlineDate,
+      requestId: req.requestId,
+    });
+
+    auditLogService.logAuditAsync({
+      module: 'learning_partner',
+      action: 'reward_account_notify_demo',
+      entityType: 'LearningPartnerRewardAccountDemoBatch',
+      entityId: result.batchId,
+      targetSummary: `semester=${result.semester} demo=${result.demoStudentId} queued=${result.queued}`,
+      afterData: {
+        semester: result.semester,
+        batchId: result.batchId,
+        demoStudentId: result.demoStudentId,
+        demoEmail: result.demoEmail,
+        queued: result.queued,
+        deadlineDisplay: result.deadlineDisplay,
+        isTest: true,
+      },
+      req,
+    });
+
+    return res.json({
+      message: `已排入中心 DEMO 雙獎通知 ${result.queued} 封（僅測試帳，不列入正式核銷）`,
+      ...result,
+      records: undefined,
+    });
+  } catch (error) {
+    const status = error.status || 500;
+    if (status >= 500) console.error('寄送中心 DEMO 獲獎通知錯誤:', error);
+    return res.status(status).json({
+      error: error.message || '寄送中心 DEMO 失敗',
+      code: error.code || 'LP_INTERNAL_ERROR',
+    });
+  }
+});
+
 router.get('/admin/learning-partner/reward-accounts', ...learningPartnerAdminAuth, async (req, res) => {
   try {
     const result = await learningPartnerRewardAccountService.listRewardAccounts({
@@ -1352,6 +1395,93 @@ router.put('/learning-partner/reward-accounts/mine/:id', ...learningPartnerStude
       error: error.message || '提交失敗',
       code: error.code || 'LP_INTERNAL_ERROR',
     });
+  }
+});
+
+const passbookUploadErrorHandler = createMulterUploadErrorHandler({ logLabel: '存摺照片上傳錯誤' });
+
+function passbookUploadMiddleware(req, res, next) {
+  passbookImageUpload.single('passbook')(req, res, (err) => {
+    if (err) return passbookUploadErrorHandler(err, req, res, next);
+    return next();
+  });
+}
+
+function sendPrivateImage(res, { filePath, mime }) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Content-Disposition', 'inline; filename="passbook"');
+  return res.sendFile(filePath);
+}
+
+function handlePassbookError(res, error, logLabel, fallbackMessage) {
+  const status = error.status || 500;
+  if (status >= 500) console.error(logLabel, error && error.code ? error.code : 'UNKNOWN');
+  return res.status(status).json({
+    error: status >= 500 ? fallbackMessage : (error.message || fallbackMessage),
+    code: error.code || 'LP_INTERNAL_ERROR',
+  });
+}
+
+router.post(
+  '/learning-partner/reward-accounts/mine/:id/passbook',
+  ...learningPartnerStudentAuth,
+  passbookUploadMiddleware,
+  async (req, res) => {
+    try {
+      const data = await learningPartnerRewardAccountService.uploadMyPassbookImage({
+        studentId: req.studentAccount.studentId,
+        id: req.params.id,
+        file: req.file,
+      });
+      return res.json({ message: '存摺照片已上傳', data });
+    } catch (error) {
+      return handlePassbookError(res, error, '上傳存摺照片錯誤:', '上傳失敗');
+    }
+  },
+);
+
+router.delete('/learning-partner/reward-accounts/mine/:id/passbook', ...learningPartnerStudentAuth, async (req, res) => {
+  try {
+    const data = await learningPartnerRewardAccountService.deleteMyPassbookImage({
+      studentId: req.studentAccount.studentId,
+      id: req.params.id,
+    });
+    return res.json({ message: '存摺照片已刪除', data });
+  } catch (error) {
+    return handlePassbookError(res, error, '刪除存摺照片錯誤:', '刪除失敗');
+  }
+});
+
+router.get('/learning-partner/reward-accounts/mine/:id/passbook', ...learningPartnerStudentAuth, async (req, res) => {
+  try {
+    const image = await learningPartnerRewardAccountService.getMyPassbookImage({
+      studentId: req.studentAccount.studentId,
+      id: req.params.id,
+    });
+    return sendPrivateImage(res, image);
+  } catch (error) {
+    return handlePassbookError(res, error, '讀取存摺照片錯誤:', '讀取失敗');
+  }
+});
+
+router.get('/admin/learning-partner/reward-accounts/:id/passbook', ...learningPartnerAdminAuth, async (req, res) => {
+  try {
+    const image = await learningPartnerRewardAccountService.getAdminPassbookImage({ id: req.params.id });
+
+    auditLogService.logAuditAsync({
+      module: 'learning_partner',
+      action: 'reward_account_passbook_view',
+      entityType: 'LearningPartnerRewardAccount',
+      entityId: String(req.params.id),
+      targetSummary: `semester=${image.semester}`,
+      req,
+    });
+
+    return sendPrivateImage(res, image);
+  } catch (error) {
+    return handlePassbookError(res, error, '後台讀取存摺照片錯誤:', '讀取失敗');
   }
 });
 

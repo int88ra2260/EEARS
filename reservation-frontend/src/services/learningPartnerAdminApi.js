@@ -70,6 +70,15 @@ export async function notifyLearningPartnerRewardAccounts(token, { semester, dea
   return throwIfNotOk(res, '寄送獲獎通知失敗');
 }
 
+export async function notifyLearningPartnerRewardAccountsDemo(token, { semester, deadlineDate }) {
+  const res = await fetchClient(`${BASE}/reward-accounts/notify-demo`, {
+    method: 'POST',
+    headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ semester, deadlineDate }),
+  });
+  return throwIfNotOk(res, '寄送中心 DEMO 失敗');
+}
+
 export async function fetchLearningPartnerRewardAccounts(token, { semester, status = 'all' } = {}) {
   const qs = new URLSearchParams({
     semester: String(semester || ''),
@@ -77,6 +86,17 @@ export async function fetchLearningPartnerRewardAccounts(token, { semester, stat
   });
   const res = await fetchClient(`${BASE}/reward-accounts?${qs}`, { headers: authHeaders(token) });
   return throwIfNotOk(res, '載入帳戶填寫狀態失敗');
+}
+
+export async function fetchLearningPartnerRewardAccountPassbookBlob(token, id) {
+  const res = await fetchClient(`${BASE}/reward-accounts/${encodeURIComponent(id)}/passbook`, {
+    headers: authHeaders(token),
+  });
+  if (!res.ok) {
+    const data = await parseJson(res);
+    throw new Error(data.error || '載入存摺照片失敗');
+  }
+  return res.blob();
 }
 
 export async function exportLearningPartnerRewardAccountsCsv(token, semester) {

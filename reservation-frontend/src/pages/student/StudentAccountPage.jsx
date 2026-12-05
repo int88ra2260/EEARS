@@ -275,7 +275,9 @@ export default function StudentAccountPage() {
         const pendingCount = actionable.filter((item) => item.status === 'pending').length;
         const first = actionable[0];
         setRewardAccountShortcut({
-          to: `/student/learning-partner/reward-account?semester=${encodeURIComponent(first.semester)}`,
+          to: actionable.length === 1
+            ? `/student/learning-partner/reward-account?id=${first.id}`
+            : '/student/learning-partner/reward-account',
           title: '獲獎帳戶填寫',
           short: '獲獎帳戶',
           detail: pendingCount > 0

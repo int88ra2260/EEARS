@@ -11,10 +11,11 @@ async function parseJson(res) {
 }
 
 function studentRequest(path, options = {}) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   return fetchClient(path, withStudentAuth({
     ...options,
     headers: {
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers || {}),
     },
   }));
@@ -63,4 +64,40 @@ export async function submitMyRewardAccount(id, payload) {
     throw err;
   }
   return data.data;
+}
+
+async function throwPassbookError(res, fallback) {
+  const data = await parseJson(res);
+  const err = new Error(data.error || fallback);
+  err.status = res.status;
+  err.code = data.code;
+  throw err;
+}
+
+export async function uploadMyPassbookImage(id, file) {
+  const formData = new FormData();
+  formData.append('passbook', file);
+  const res = await studentRequest(`${BASE}/mine/${encodeURIComponent(id)}/passbook`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) await throwPassbookError(res, '存摺照片上傳失敗');
+  const data = await parseJson(res);
+  return data.data;
+}
+
+export async function deleteMyPassbookImage(id) {
+  const res = await studentRequest(`${BASE}/mine/${encodeURIComponent(id)}/passbook`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) await throwPassbookError(res, '存摺照片刪除失敗');
+  const data = await parseJson(res);
+  return data.data;
+}
+
+/** 回傳 Blob；呼叫端負責 URL.createObjectURL / revokeObjectURL。 */
+export async function fetchMyPassbookImageBlob(id) {
+  const res = await studentRequest(`${BASE}/mine/${encodeURIComponent(id)}/passbook`);
+  if (!res.ok) await throwPassbookError(res, '存摺照片載入失敗');
+  return res.blob();
 }
