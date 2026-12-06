@@ -3,7 +3,8 @@
  * 樓層來源：校安組樓層平面圖、OpenStreetMap building:levels、
  * 校方新聞與校區圖。沒有出處的未命名輪廓才用輪廓大小估計。
  * 1 層高預設 0.36（3.6 公尺）。
- * 立面顏色對照校園照片與正射影像：多數校舍是紅磚，蔣公行館是綠牆。
+ * 立面顏色對照校園照片：多數校舍是紅磚，蔣公行館是綠牆。
+ * 有名字的地標再用柱列、水平腰線、坡頂或底層柱廊分成不同形體。
  */
 
 const FLOOR = 0.36;
@@ -143,33 +144,33 @@ export const BUILDING_STYLES = {
 };
 
 const NAMED = {
-  圖資大樓: { levels: 11, style: 'glass' },
-  行政大樓: { levels: 7, style: 'academic' },
-  電資大樓: { levels: 9, style: 'glass' },
-  學生活動中心: { levels: 6, style: 'academic' },
-  '海工館 & 通識中心': { levels: 6, style: 'academic' },
-  藝術大樓: { levels: 6, style: 'academic' },
-  材料大樓: { levels: 6, style: 'lab' },
-  國際研究大樓: { levels: 6, style: 'glass' },
+  圖資大樓: { levels: 11, style: 'glass', mark: 'piers', bay: 0.48 },
+  行政大樓: { levels: 7, style: 'academic', mark: 'court', bay: 1.2 },
+  電資大樓: { levels: 9, style: 'glass', mark: 'piers', bay: 0.7, wall: '#c98468' },
+  學生活動中心: { levels: 6, style: 'academic', mark: 'court', wall: '#a85240' },
+  '海工館 & 通識中心': { levels: 6, style: 'academic', roof: '#7d4034' },
+  藝術大樓: { levels: 6, style: 'academic', wall: '#c9896c', roof: '#a86a48' },
+  材料大樓: { levels: 6, style: 'lab', roof: '#6e3c34' },
+  國際研究大樓: { levels: 6, style: 'glass', wall: '#d09078', bay: 0.9 },
   翠亨山莊: { levels: 6, style: 'dorm' },
-  翠亨山莊H棟: { levels: 6, style: 'dorm' },
-  翠亨山莊L棟: { levels: 6, style: 'dorm' },
-  社會科學與管理學院: { levels: 4, style: 'ribbon' },
-  理工學院: { levels: 4, style: 'ribbon' },
-  海洋資源館: { levels: 4, style: 'ribbon' },
+  翠亨山莊H棟: { levels: 6, style: 'dorm', wall: '#b97858' },
+  翠亨山莊L棟: { levels: 6, style: 'dorm', wall: '#d09a78' },
+  社會科學與管理學院: { levels: 4, style: 'ribbon', roof: '#a85a42' },
+  理工學院: { levels: 4, style: 'ribbon', wall: '#b5644e', roof: '#8a4638' },
+  海洋資源館: { levels: 4, style: 'ribbon', wall: '#c47058', roof: '#9a5844' },
   武嶺一村: { levels: 4, style: 'dorm' },
-  武嶺二村: { levels: 4, style: 'dorm' },
-  武嶺三村: { levels: 4, style: 'dorm' },
-  武嶺四村: { levels: 4, style: 'dorm' },
-  男生宿舍: { levels: 4, style: 'dorm' },
+  武嶺二村: { levels: 4, style: 'dorm', wall: '#d09a74' },
+  武嶺三村: { levels: 4, style: 'dorm', wall: '#b97860' },
+  武嶺四村: { levels: 4, style: 'dorm', wall: '#c48a6e' },
+  男生宿舍: { levels: 4, style: 'dorm', roof: '#8d5344' },
   職員宿舍: { levels: 4, style: 'staff' },
   理工大樓: { levels: 4, style: 'lab' },
-  化學館: { levels: 4, style: 'lab' },
-  物理館: { levels: 4, style: 'lab' },
-  生科館: { levels: 4, style: 'lab' },
-  逸仙館: { levels: 4, style: 'hall' },
-  海洋科學學院: { levels: 3, style: 'ribbon' },
-  中山大學體育館: { levels: 3, style: 'hall', floor: 0.42 },
+  化學館: { levels: 4, style: 'lab', wall: '#b85e4e' },
+  物理館: { levels: 4, style: 'lab', wall: '#a04e44', roof: '#7a4036' },
+  生科館: { levels: 4, style: 'lab', wall: '#c07058' },
+  逸仙館: { levels: 4, style: 'hall', mark: 'colonnade' },
+  海洋科學學院: { levels: 3, style: 'ribbon', wall: '#d08a72', roof: '#b06850' },
+  中山大學體育館: { levels: 3, style: 'hall', floor: 0.42, roof: '#b7aea2', wall: '#c46a52' },
   '蔣介石行館（蔣公行館）西灣藝廊': { levels: 2, style: 'villa' },
   國立中山大學附設高雄市私立幼兒園: { levels: 2, style: 'school' },
   西子灣沙灘會館: { levels: 2, style: 'quiet' },
@@ -187,6 +188,13 @@ function finish(spec) {
   const height = spec.height || spec.levels * floor;
   return {
     ...style,
+    wall: spec.wall || style.wall,
+    band: spec.band || style.band,
+    frame: spec.frame || style.frame,
+    glass: spec.glass || style.glass,
+    roof: spec.roof || style.roof,
+    mark: spec.mark || '',
+    kind: spec.style || 'academic',
     levels: spec.levels || null,
     floor: style.fullHeight ? height : floor,
     height,
@@ -204,6 +212,22 @@ function guessFromFootprint(building) {
   return { levels: 4, style: 'academic' };
 }
 
+export function inBackdropDistrict(x, z) {
+  return x > 78 && z > 40;
+}
+
 export function buildingLook(building) {
-  return finish(NAMED[building.place] || guessFromFootprint(building));
+  const [x, z] = building.position || [0, 0];
+  const named = NAMED[building.place];
+  if (!named && building.listed === false && inBackdropDistrict(x, z)) {
+    return finish({
+      ...guessFromFootprint(building),
+      wall: '#d4cdc2',
+      band: '#c3bcb0',
+      frame: '#b3ac9f',
+      glass: '#c9cdc8',
+      roof: '#b6b0a4',
+    });
+  }
+  return finish(named || guessFromFootprint(building));
 }

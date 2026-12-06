@@ -9,11 +9,10 @@
  */
 const MAP_PRACTICE_BUILDINGS = [
   {
-    id: 'events',
+    id: 'marine-resources',
     place: '海洋資源館',
-    name: '預約活動',
-    summary: '學生從這裡選時段、看活動介紹。',
-    href: '/events',
+    name: '海洋資源館',
+    summary: 'OpenStreetMap 建物輪廓。樓高地圖上大多沒有，這裡用示意高度。',
     color: '#2a5d9f',
     position: [0.89, -12.08],
     size: [6.29, 1.44, 14.66],
@@ -46,9 +45,6 @@ const MAP_PRACTICE_BUILDINGS = [
     color: '#5b6bb5',
     position: [2.51, 1.36],
     size: [8.2, 1.44, 8.59],
-    model: '/models/haigong.glb',
-    // Blender 用公尺。練習場 1 單位是 10 公尺，所以縮小到 0.1。
-    modelScale: 0.1,
     footprint: [
       [6.19, 4.09], [3.55, -1.41], [3.68, -2.14], [3.32, -2.63],
       [2.77, -2.79], [2.15, -2.66], [1.84, -2.27], [1.81, -1.8],
@@ -668,8 +664,9 @@ const MAP_PRACTICE_BUILDINGS = [
   {
     id: 'osm-204056231',
     place: '圖資大樓',
-    name: '圖資大樓',
-    summary: 'OpenStreetMap 建物輪廓。樓高地圖上大多沒有，這裡用示意高度。',
+    name: '預約活動',
+    summary: '在圖資大樓選時段、看活動介紹。',
+    href: '/events',
     color: '#c5ced6',
     position: [35.11, 21.29],
     size: [3.87, 1.44, 7.48],
