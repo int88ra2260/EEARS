@@ -33,14 +33,13 @@ describe('MapPracticePage', () => {
     renderPage();
 
     expect(screen.getByRole('heading', { name: '3D 地圖' })).toBeInTheDocument();
-    expect(screen.getByText(/60 棟/)).toBeInTheDocument();
-    expect(screen.getByText(/坡度/)).toBeInTheDocument();
-    expect(screen.getByText(/mapPracticeBuildings\.js/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '前往預約活動' })).toHaveAttribute('href', '/events');
-    expect(screen.getByRole('button', { name: '預約活動 · 圖資大樓' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '預約活動' })).toBeInTheDocument();
     expect(screen.getByText('在圖資大樓')).toBeInTheDocument();
     expect(screen.getByText('在圖資大樓選時段、看活動介紹。')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '前往圖資大樓' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '行政大樓' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '逸仙館' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '本學期問卷' }));
     expect(screen.getByRole('link', { name: '前往本學期問卷' })).toHaveAttribute('href', '/survey/choice');
@@ -50,7 +49,7 @@ describe('MapPracticePage', () => {
     expect(screen.getByRole('link', { name: '前往我的紀錄' })).toHaveAttribute('href', '/student/progress');
     expect(screen.getByText('在天上的雲')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '公告 · 學生活動中心' }));
+    await user.click(screen.getByRole('button', { name: '公告' }));
 
     expect(screen.getByRole('link', { name: '前往公告' })).toHaveAttribute('href', '/announcements');
     expect(screen.getByText('最新公告、活動異動與中心消息。')).toBeInTheDocument();

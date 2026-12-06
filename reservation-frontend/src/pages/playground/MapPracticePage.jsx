@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Link, useNavigate } from 'react-router-dom';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Html, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { buildingLook, inBackdropDistrict } from './mapPracticeBuildingLooks';
@@ -25,7 +25,9 @@ function campusFocus(buildings) {
 
 const CAMPUS_FOCUS = campusFocus(MAP_PRACTICE_BUILDINGS);
 const CAMPUS_FOCUS_HEIGHT = sampleGroundHeight(CAMPUS_FOCUS[0], CAMPUS_FOCUS[1]);
-const VIEW_WEST = -6;
+// 預設視線落在西子灣海域運動中心附近（約 22.6268N、120.2643E）。
+const VIEW_WEST = -24;
+const VIEW_SOUTH = -6;
 const CAMPUS_COLOR = '#e7e1d6';
 
 function isContextBuilding(building) {
@@ -250,7 +252,7 @@ function Terrain() {
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   return (
-    <mesh geometry={geometry} raycast={() => null}>
+    <mesh geometry={geometry} receiveShadow raycast={() => null}>
       <meshStandardMaterial vertexColors roughness={1} metalness={0} side={THREE.DoubleSide} />
     </mesh>
   );
@@ -415,12 +417,46 @@ function usePointerTarget(onSelect, id) {
   return [hovered, pointerProps];
 }
 
-function FunctionPin({ name, place }) {
+function FunctionPin({ name, current = false, onSelect }) {
+  const className = current ? 'map-practice__pin map-practice__pin--current' : 'map-practice__pin';
+  if (!onSelect) return <span className={className}>{name}</span>;
   return (
-    <span className="map-practice__pin">
+    <button type="button" className={`${className} map-practice__pin--hit`} onClick={onSelect}>
       {name}
-      {place ? <small>{place}</small> : null}
-    </span>
+    </button>
+  );
+}
+
+const PIN_LEAN = {
+  'osm-204056231': -0.2,
+  about: -1.35,
+  courses: 2.6,
+  learning: 0.85,
+  'survey-board': 0.55,
+  'my-reservations-board': 1.05,
+  'record-cloud': -0.45,
+};
+const PIN_RAISE = {
+  'osm-204056231': 0.72,
+  about: 1.05,
+  courses: 1.45,
+  learning: 0.62,
+};
+
+function PinStem({ height, lean = 0 }) {
+  const length = Math.hypot(lean, height);
+  const tilt = Math.atan2(lean, height);
+  return (
+    <group raycast={() => null}>
+      <mesh position={[lean / 2, height / 2, 0]} rotation={[0, 0, -tilt]} raycast={() => null}>
+        <cylinderGeometry args={[0.055, 0.055, length, 6]} />
+        <meshBasicMaterial color="#1c2c40" />
+      </mesh>
+      <mesh position={[0, 0.05, 0]} raycast={() => null}>
+        <sphereGeometry args={[0.11, 10, 8]} />
+        <meshBasicMaterial color="#1c2c40" />
+      </mesh>
+    </group>
   );
 }
 
@@ -463,15 +499,15 @@ const SKY_CLOUDS = [
 function CloudShape({ scale = 1 }) {
   return (
     <group scale={scale}>
-      <mesh>
+      <mesh castShadow>
         <sphereGeometry args={[0.46, 8, 6]} />
         <meshStandardMaterial color="#f7fbff" roughness={1} />
       </mesh>
-      <mesh position={[0.4, -0.08, 0.04]}>
+      <mesh position={[0.4, -0.08, 0.04]} castShadow>
         <sphereGeometry args={[0.32, 8, 6]} />
         <meshStandardMaterial color="#f7fbff" roughness={1} />
       </mesh>
-      <mesh position={[-0.36, -0.06, 0.02]}>
+      <mesh position={[-0.36, -0.06, 0.02]} castShadow>
         <sphereGeometry args={[0.28, 8, 6]} />
         <meshStandardMaterial color="#f4f8fc" roughness={1} />
       </mesh>
@@ -482,15 +518,15 @@ function CloudShape({ scale = 1 }) {
 function SignShape() {
   return (
     <group>
-      <mesh position={[0, 0.42, 0]}>
+      <mesh position={[0, 0.42, 0]} castShadow>
         <boxGeometry args={[0.08, 0.84, 0.08]} />
         <meshStandardMaterial color="#8d7356" roughness={1} />
       </mesh>
-      <mesh position={[0, 0.96, 0]}>
+      <mesh position={[0, 0.96, 0]} castShadow>
         <boxGeometry args={[1.2, 0.64, 0.06]} />
         <meshStandardMaterial color="#f6f1e6" roughness={0.92} />
       </mesh>
-      <mesh position={[0, 0.96, 0.04]}>
+      <mesh position={[0, 0.96, 0.04]} castShadow>
         <boxGeometry args={[1.02, 0.44, 0.02]} />
         <meshStandardMaterial color="#2a5d9f" roughness={0.84} />
       </mesh>
@@ -498,21 +534,35 @@ function SignShape() {
   );
 }
 
-function FunctionSpot({ spot, onSelect }) {
+const SIGN_SCALE = 1.75;
+const RECORD_CLOUD_SCALE = 2.7;
+
+function FunctionSpot({ spot, selected, onSelect }) {
   const [, pointerProps] = usePointerTarget(onSelect, spot.id);
   const [x, z] = spot.position;
   const y = spot.kind === 'cloud' ? spot.altitude : sampleGroundHeight(x, z);
+  const top = spot.kind === 'cloud' ? 0.5 * RECORD_CLOUD_SCALE : 1.28 * SIGN_SCALE;
+  const pinY = top + 1.05;
+  const stem = 0.62;
+  const lean = PIN_LEAN[spot.id] || 0;
   return (
     <group position={[x, y, z]} {...pointerProps}>
-      {spot.kind === 'cloud' ? <CloudShape scale={1.8} /> : <SignShape />}
+      {spot.kind === 'cloud' ? <CloudShape scale={RECORD_CLOUD_SCALE} /> : (
+        <group scale={SIGN_SCALE}>
+          <SignShape />
+        </group>
+      )}
+      <group position={[0, pinY - stem, 0]}>
+        <PinStem height={stem} lean={lean} />
+      </group>
       <Html
-        position={[0, spot.kind === 'cloud' ? 0.72 : 1.5, 0]}
+        position={[lean, pinY, 0]}
         center
-        distanceFactor={36}
+        distanceFactor={selected ? 32 : 40}
         zIndexRange={[30, 0]}
         style={{ pointerEvents: 'none' }}
       >
-        <FunctionPin name={spot.name} place={spot.place} />
+        <FunctionPin name={spot.name} current={selected} onSelect={() => onSelect(spot.id)} />
       </Html>
     </group>
   );
@@ -533,6 +583,7 @@ function ToyFill() {
 function LandmarkBuilding({ building, base, selected, onSelect }) {
   const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
   const quiet = isContextBuilding(building);
+  const interactive = !quiet && Boolean(building.href);
   const look = buildingLook(building);
   const model = useMemo(
     () => buildForm(building, look),
@@ -572,7 +623,9 @@ function LandmarkBuilding({ building, base, selected, onSelect }) {
         <mesh
           geometry={foundation}
           position={[0, base + 0.04, 0]}
-          {...(quiet ? { raycast: () => null } : pointerProps)}
+          castShadow
+          receiveShadow
+          {...(interactive ? pointerProps : { raycast: () => null })}
         >
           <meshStandardMaterial color="#b7aea2" roughness={1} side={THREE.DoubleSide} />
         </mesh>
@@ -583,30 +636,24 @@ function LandmarkBuilding({ building, base, selected, onSelect }) {
           geometry={item.geometry}
           material={materials[index]}
           position={[0, base + 0.04, 0]}
-          {...(quiet ? { raycast: () => null } : pointerProps)}
+          castShadow
+          receiveShadow
+          {...(interactive ? pointerProps : { raycast: () => null })}
         />
       ))}
-      {!quiet && building.href ? (
-        <Html
-          position={[x, base + model.crown + 0.45, z]}
-          center
-          distanceFactor={32}
-          zIndexRange={[20, 0]}
-          style={{ pointerEvents: 'none' }}
-        >
-          <FunctionPin name={building.name} place={building.place} />
-        </Html>
-      ) : null}
-      {!quiet && !building.href && (selected || hovered) ? (
-        <Html
-          position={[x, base + model.crown + 0.45, z]}
-          center
-          distanceFactor={36}
-          zIndexRange={[20, 0]}
-          style={{ pointerEvents: 'none' }}
-        >
-          <span className="map-practice__pin">{building.place}</span>
-        </Html>
+      {interactive ? (
+        <group position={[x, base + model.crown + 0.02, z]}>
+          <PinStem height={PIN_RAISE[building.id] || 0.86} lean={PIN_LEAN[building.id] || 0} />
+          <Html
+            position={[PIN_LEAN[building.id] || 0, PIN_RAISE[building.id] || 0.86, 0]}
+            center
+            distanceFactor={selected ? 30 : 38}
+            zIndexRange={[20, 0]}
+            style={{ pointerEvents: 'none' }}
+          >
+            <FunctionPin name={building.name} current={selected} />
+          </Html>
+        </group>
       ) : null}
     </group>
   );
@@ -617,14 +664,15 @@ function Building({ building, base, selected, onSelect }) {
   const [width, height, depth] = building.size;
   const [x, z] = building.position;
   const active = selected || hovered;
+  const interactive = Boolean(building.href);
 
   if (building.footprint) {
     return <LandmarkBuilding building={building} base={base} selected={selected} onSelect={onSelect} />;
   }
 
   return (
-    <group position={[x, height / 2, z]} {...pointerProps}>
-      <mesh>
+    <group position={[x, height / 2, z]} {...(interactive ? pointerProps : { raycast: () => null })}>
+      <mesh castShadow receiveShadow>
         <boxGeometry args={[width, height, depth]} />
         <meshStandardMaterial
           color={CAMPUS_COLOR}
@@ -632,15 +680,6 @@ function Building({ building, base, selected, onSelect }) {
           emissiveIntensity={selected ? 0.28 : hovered ? 0.14 : 0}
         />
       </mesh>
-      <Html
-        position={[0, height / 2 + 0.28, 0]}
-        center
-        distanceFactor={36}
-        zIndexRange={[20, 0]}
-        style={{ pointerEvents: 'none' }}
-      >
-        <span className="map-practice__pin">{building.name}</span>
-      </Html>
     </group>
   );
 }
@@ -823,7 +862,7 @@ function Roads() {
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   return (
-    <mesh geometry={geometry} raycast={() => null}>
+    <mesh geometry={geometry} receiveShadow raycast={() => null}>
       <meshStandardMaterial
         vertexColors
         roughness={0.92}
@@ -872,7 +911,7 @@ function PlantLayer({ plants, shrub = false }) {
   return (
     <>
       {shrub ? null : (
-        <instancedMesh ref={trunkRef} args={[TREE_TRUNK, null, plants.length]} frustumCulled={false} raycast={() => null}>
+        <instancedMesh ref={trunkRef} args={[TREE_TRUNK, null, plants.length]} frustumCulled={false} castShadow raycast={() => null}>
           <meshStandardMaterial color="#6e5640" roughness={1} />
         </instancedMesh>
       )}
@@ -880,6 +919,7 @@ function PlantLayer({ plants, shrub = false }) {
         ref={canopyRef}
         args={[shrub ? SHRUB_CANOPY : TREE_CANOPY, null, plants.length]}
         frustumCulled={false}
+        castShadow
         raycast={() => null}
       >
         <meshStandardMaterial vertexColors color="#ffffff" roughness={1} />
@@ -1042,7 +1082,7 @@ function sceneFigures() {
 }
 
 function nearFunction(x, z) {
-  return CAMPUS_FUNCTIONS.some((spot) => Math.hypot(x - spot.position[0], z - spot.position[1]) < 2.1);
+  return CAMPUS_FUNCTIONS.some((spot) => Math.hypot(x - spot.position[0], z - spot.position[1]) < 2.8);
 }
 
 function besideRoad(x, z, dx, dz, offset, driveCells, maxHeight) {
@@ -1168,10 +1208,10 @@ function FigureLayer({ figures, body, head, colors, lift, scale = 1, headColor =
 
   return (
     <>
-      <instancedMesh ref={bodyRef} args={[body, null, figures.length]} frustumCulled={false} raycast={() => null}>
+      <instancedMesh ref={bodyRef} args={[body, null, figures.length]} frustumCulled={false} castShadow receiveShadow raycast={() => null}>
         <meshStandardMaterial color="#ffffff" roughness={0.86} />
       </instancedMesh>
-      <instancedMesh ref={headRef} args={[head, null, figures.length]} frustumCulled={false} raycast={() => null}>
+      <instancedMesh ref={headRef} args={[head, null, figures.length]} frustumCulled={false} castShadow raycast={() => null}>
         <meshStandardMaterial color={headColor} roughness={0.72} />
       </instancedMesh>
     </>
@@ -1224,6 +1264,8 @@ function StaticLayer({ items, parts, lift = 0 }) {
       ref={(node) => { meshRef.current[index] = node; }}
       args={[part.geometry, null, items.length]}
       frustumCulled={false}
+      castShadow
+      receiveShadow
       raycast={() => null}
     >
       <meshStandardMaterial
@@ -1254,17 +1296,111 @@ function groundClearance(x, z) {
   return Math.max(sampleGroundHeight(x, z), 0.08);
 }
 
-function GroundedOrbit() {
+const FLIGHT_DIRECTION = new THREE.Vector3(0.14, 0.46, 0.88).normalize();
+const FLIGHT_SECONDS = 0.72;
+const PANEL_SHIFT = 1.5;
+
+function easeOutCubic(amount) {
+  return 1 - ((1 - amount) ** 3);
+}
+
+function reducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function flightPose(id) {
+  const building = MAP_PRACTICE_BUILDINGS.find((item) => item.id === id && item.href);
+  let focus = null;
+  let span = 4;
+  if (building) {
+    const [x, z] = building.position;
+    const look = buildingLook(building);
+    const ground = sampleGroundHeight(x, z);
+    const [width, , depth] = building.size;
+    span = Math.max(width, depth, look.height);
+    focus = new THREE.Vector3(x, ground + (look.height * 0.58), z);
+  } else {
+    const spot = CAMPUS_FUNCTIONS.find((item) => item.id === id);
+    if (!spot) return null;
+    const [x, z] = spot.position;
+    if (spot.kind === 'cloud') {
+      focus = new THREE.Vector3(x, spot.altitude + 0.35, z);
+      span = 3.2;
+    } else {
+      focus = new THREE.Vector3(x, sampleGroundHeight(x, z) + 1.15, z);
+      span = 2.4;
+    }
+  }
+  const distance = Math.min(26, Math.max(15, 13 + (span * 0.72)));
+  const offset = FLIGHT_DIRECTION.clone().multiplyScalar(distance);
+  const right = new THREE.Vector3()
+    .crossVectors(offset.clone().negate().normalize(), new THREE.Vector3(0, 1, 0))
+    .normalize();
+  const target = focus.clone().addScaledVector(right, PANEL_SHIFT);
+  const camera = focus.clone().add(offset);
+  const floor = groundClearance(camera.x, camera.z) + 0.4;
+  if (camera.y < floor) camera.y = floor;
+  return { target, camera };
+}
+
+function GroundedOrbit({ selectedId, flightNonce, onArrive }) {
   const controls = useRef(null);
-  useFrame(() => {
+  const flight = useRef(null);
+  const arrive = useRef(onArrive);
+  const fromPos = useRef(new THREE.Vector3());
+  const toPos = useRef(new THREE.Vector3());
+  const fromTarget = useRef(new THREE.Vector3());
+  const toTarget = useRef(new THREE.Vector3());
+  arrive.current = onArrive;
+
+  useEffect(() => {
+    if (!flightNonce) return undefined;
+    const orbit = controls.current;
+    const pose = flightPose(selectedId);
+    if (!orbit?.object || !pose) return undefined;
+    fromPos.current.copy(orbit.object.position);
+    fromTarget.current.copy(orbit.target);
+    toTarget.current.copy(pose.target);
+    toPos.current.copy(pose.camera);
+    flight.current = {
+      elapsed: 0,
+      duration: reducedMotion() ? 0 : FLIGHT_SECONDS,
+      id: selectedId,
+    };
+    orbit.enabled = false;
+    return undefined;
+  }, [flightNonce, selectedId]);
+
+  useFrame((_, delta) => {
     const orbit = controls.current;
     if (!orbit?.target || !orbit.object) return;
     const camera = orbit.object;
+    const move = flight.current;
+    if (move) {
+      move.elapsed += delta;
+      const amount = move.duration <= 0 ? 1 : Math.min(1, move.elapsed / move.duration);
+      const eased = move.duration <= 0 ? 1 : easeOutCubic(amount);
+      camera.position.lerpVectors(fromPos.current, toPos.current, eased);
+      orbit.target.lerpVectors(fromTarget.current, toTarget.current, eased);
+      const cameraFloor = groundClearance(camera.position.x, camera.position.z) + 0.4;
+      if (camera.position.y < cameraFloor) camera.position.y = cameraFloor;
+      const targetFloor = groundClearance(orbit.target.x, orbit.target.z) + 0.15;
+      if (orbit.target.y < targetFloor) orbit.target.y = targetFloor;
+      camera.lookAt(orbit.target);
+      if (amount >= 1) {
+        const arrivedId = move.id;
+        flight.current = null;
+        orbit.enabled = true;
+        orbit.update();
+        arrive.current?.(arrivedId);
+      }
+      return;
+    }
     const cameraFloor = groundClearance(camera.position.x, camera.position.z) + 0.4;
     if (camera.position.y < cameraFloor) camera.position.y = cameraFloor;
     const targetFloor = groundClearance(orbit.target.x, orbit.target.z) + 0.15;
     if (orbit.target.y < targetFloor) orbit.target.y = targetFloor;
-  });
+  }, -2);
 
   return (
     <OrbitControls
@@ -1277,7 +1413,7 @@ function GroundedOrbit() {
       target={[
         CAMPUS_FOCUS[0] + VIEW_WEST,
         CAMPUS_FOCUS_HEIGHT + 0.8,
-        CAMPUS_FOCUS[1],
+        CAMPUS_FOCUS[1] + VIEW_SOUTH,
       ]}
     />
   );
@@ -1340,9 +1476,31 @@ function DistantCity() {
 }
 
 const HILL_SIGN = '國立中山大學';
+const HILL_SIGN_CENTER = [38.5, -9];
+const HILL_LETTER_PITCH = 2.2;
+const HILL_LETTER_WIDTH = 2.05;
+const HILL_LETTER_HEIGHT = 2.7;
+
+function hillSignLetters() {
+  const [centerX, centerZ] = HILL_SIGN_CENTER;
+  const cameraX = CAMPUS_FOCUS[0] + 8 + VIEW_WEST;
+  const cameraZ = CAMPUS_FOCUS[1] + 22 + VIEW_SOUTH;
+  const dx = cameraX - centerX;
+  const dz = cameraZ - centerZ;
+  const yaw = Math.atan2(dx, dz);
+  const mid = (HILL_SIGN.length - 1) / 2;
+  return [...HILL_SIGN].map((char, index) => ({
+    char,
+    x: centerX + ((index - mid) * HILL_LETTER_PITCH),
+    z: centerZ,
+    yaw,
+  }));
+}
+
+const HILL_SIGN_LETTERS = hillSignLetters();
 
 function insideHillSign(x, z) {
-  return x > 33.8 && x < 45.4 && z > 1.4 && z < 6.2;
+  return HILL_SIGN_LETTERS.some((letter) => Math.hypot(x - letter.x, z - letter.z) < 1.7);
 }
 
 function letterTexture(char) {
@@ -1355,6 +1513,11 @@ function letterTexture(char) {
   context.font = '700 188px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
+  context.lineWidth = 8;
+  context.lineJoin = 'round';
+  context.strokeStyle = '#3a322c';
+  context.strokeText(char, 128, 136);
+  context.fillStyle = '#ffffff';
   context.fillText(char, 128, 136);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -1362,18 +1525,18 @@ function letterTexture(char) {
   return texture;
 }
 
-function HillLetter({ char, x, z }) {
+function HillLetter({ char, x, z, yaw }) {
   const texture = useMemo(() => letterTexture(char), [char]);
   const ground = sampleGroundHeight(x, z);
-  const height = 1.85;
-  const width = 1.42;
+  const height = HILL_LETTER_HEIGHT;
+  const width = HILL_LETTER_WIDTH;
   useEffect(() => () => texture.dispose(), [texture]);
 
   return (
-    <group position={[x, ground + (height * 0.46), z]} raycast={() => null}>
+    <group position={[x, ground + (height * 0.46), z]} rotation={[0, yaw, 0]} raycast={() => null}>
       {[-0.18, 0.18].map((side) => (
         <mesh key={side} position={[side * width, -height * 0.42, 0.02]} raycast={() => null}>
-          <boxGeometry args={[0.07, 0.55, 0.07]} />
+          <boxGeometry args={[0.07, height * 0.24, 0.07]} />
           <meshStandardMaterial color="#d5cec2" roughness={0.9} />
         </mesh>
       ))}
@@ -1382,7 +1545,7 @@ function HillLetter({ char, x, z }) {
           <planeGeometry args={[width, height]} />
           <meshStandardMaterial
             map={texture}
-            color="#f7f4ee"
+            color="#ffffff"
             transparent
             alphaTest={0.4}
             roughness={0.78}
@@ -1395,23 +1558,66 @@ function HillLetter({ char, x, z }) {
 }
 
 function HillSign() {
-  const pitch = 1.72;
-  const origin = 39.6 - (((HILL_SIGN.length - 1) * pitch) / 2);
   return (
     <group raycast={() => null}>
-      {[...HILL_SIGN].map((char, index) => (
-        <HillLetter key={char} char={char} x={origin + (index * pitch)} z={3.15} />
+      {HILL_SIGN_LETTERS.map((letter) => (
+        <HillLetter
+          key={letter.char}
+          char={letter.char}
+          x={letter.x}
+          z={letter.z}
+          yaw={letter.yaw}
+        />
       ))}
     </group>
   );
 }
 
-function PracticeScene({ selectedId, onSelect }) {
+function Daylight() {
+  const light = useRef(null);
+  const target = useRef(null);
+  const gl = useThree((state) => state.gl);
+
+  useLayoutEffect(() => {
+    gl.shadowMap.enabled = true;
+    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    const sun = light.current;
+    const aim = target.current;
+    if (!sun || !aim) return undefined;
+    sun.target = aim;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.00035;
+    sun.shadow.normalBias = 0.012;
+    const camera = sun.shadow.camera;
+    camera.near = 8;
+    camera.far = 190;
+    camera.left = -72;
+    camera.right = 72;
+    camera.top = 72;
+    camera.bottom = -72;
+    camera.updateProjectionMatrix();
+    return undefined;
+  }, [gl]);
+
+  return (
+    <>
+      <directionalLight
+        ref={light}
+        position={[CAMPUS_FOCUS[0] - 28, 72, CAMPUS_FOCUS[1] - 16]}
+        intensity={1.4}
+        castShadow
+      />
+      <object3D ref={target} position={[CAMPUS_FOCUS[0], 1, CAMPUS_FOCUS[1]]} />
+    </>
+  );
+}
+
+function PracticeScene({ selectedId, flightNonce, onSelect, onArrive }) {
   return (
     <>
       <color attach="background" args={['#d4eefb']} />
       <hemisphereLight args={['#f5fbff', '#e7d8c0', 0.82]} />
-      <directionalLight position={[-28, 72, -16]} intensity={1.4} />
+      <Daylight />
       <DaySky />
       <Sea />
       <Terrain />
@@ -1424,7 +1630,7 @@ function PracticeScene({ selectedId, onSelect }) {
       <CampusDressing />
       <ToyFill />
       {CAMPUS_FUNCTIONS.map((spot) => (
-        <FunctionSpot key={spot.id} spot={spot} onSelect={onSelect} />
+        <FunctionSpot key={spot.id} spot={spot} selected={spot.id === selectedId} onSelect={onSelect} />
       ))}
       {MAP_PRACTICE_BUILDINGS.map((building) => (
         <Building
@@ -1435,12 +1641,11 @@ function PracticeScene({ selectedId, onSelect }) {
           onSelect={onSelect}
         />
       ))}
-      <GroundedOrbit />
+      <GroundedOrbit selectedId={selectedId} flightNonce={flightNonce} onArrive={onArrive} />
     </>
   );
 }
 
-const LISTED_BUILDINGS = MAP_PRACTICE_BUILDINGS.filter((building) => building.listed !== false);
 const FUNCTION_ENTRIES = [
   ...MAP_PRACTICE_BUILDINGS.filter((building) => building.href),
   ...CAMPUS_FUNCTIONS,
@@ -1448,10 +1653,20 @@ const FUNCTION_ENTRIES = [
 const LIBRARY_ID = 'osm-204056231';
 
 export default function MapPracticePage() {
+  const navigate = useNavigate();
   const [selectedId, setSelectedId] = useState(LIBRARY_ID);
+  const [flightNonce, setFlightNonce] = useState(0);
   const selected = FUNCTION_ENTRIES.find((item) => item.id === selectedId)
     || MAP_PRACTICE_BUILDINGS.find((item) => item.id === selectedId)
     || MAP_PRACTICE_BUILDINGS[0];
+  const choose = (id) => {
+    setSelectedId(id);
+    setFlightNonce((value) => value + 1);
+  };
+  const openSelection = (id) => {
+    const entry = FUNCTION_ENTRIES.find((item) => item.id === id);
+    if (entry?.href) navigate(entry.href);
+  };
 
   return (
     <div className="map-practice">
@@ -1461,14 +1676,20 @@ export default function MapPracticePage() {
             position: [
               CAMPUS_FOCUS[0] + 8 + VIEW_WEST,
               CAMPUS_FOCUS_HEIGHT + 7,
-              CAMPUS_FOCUS[1] + 22,
+              CAMPUS_FOCUS[1] + 22 + VIEW_SOUTH,
             ],
             fov: 42,
           }}
+          shadows="soft"
           dpr={[1, 1.5]}
         >
           <Suspense fallback={null}>
-            <PracticeScene selectedId={selected.id} onSelect={setSelectedId} />
+            <PracticeScene
+              selectedId={selected.id}
+              flightNonce={flightNonce}
+              onSelect={choose}
+              onArrive={openSelection}
+            />
           </Suspense>
         </Canvas>
       </div>
@@ -1479,8 +1700,7 @@ export default function MapPracticePage() {
           <h1 className="map-practice__title">3D 地圖</h1>
         </div>
         <p className="map-practice__note">
-          拖曳可以旋轉，滾輪可以拉近，右鍵拖曳可以平移。畫面是西子灣 60 棟 OpenStreetMap 建物輪廓，每一棟都先做成自己的形體，仍站在原本的輪廓上。圖資大樓、行政大樓和各學院、系館依校園照片或各棟輪廓做成獨立模型。
-          地面有坡度，高程接到西邊的海面和北邊的柴山，海平面是一塊平的水面。草地、沙灘和校區鋪成亮的色面。主要道路依 OpenStreetMap 鋪在坡上。樹改放在步道旁和山坡的幾叢裡，路上有行人、車和路燈。空的草坪補了灌木、花圃、長椅和腳踏車。有功能的建築和物件會直接標出功能名稱。有名字的建物依校安平面圖、OpenStreetMap、校方說明和校園照片分開樓層和立面，未命名輪廓才用輪廓大小估計。1 單位是 10 公尺。右側可以先選功能，也可以看有名字的校內建物。資料寫在 <code>mapPracticeBuildings.js</code>。© OpenStreetMap 貢獻者。高程來自 AWS Terrain Tiles。色面參考國土測繪中心正射影像。
+          點功能或地圖上的名稱，鏡頭飛到後就進入該頁。拖曳可以旋轉，滾輪可以拉近。
         </p>
         <ul className="map-practice__functions">
           {FUNCTION_ENTRIES.map((item) => (
@@ -1489,7 +1709,7 @@ export default function MapPracticePage() {
                 type="button"
                 className="map-practice__function"
                 aria-pressed={item.id === selected.id}
-                onClick={() => setSelectedId(item.id)}
+                onClick={() => choose(item.id)}
               >
                 {item.name}
               </button>
@@ -1508,21 +1728,6 @@ export default function MapPracticePage() {
             </Link>
           ) : null}
         </div>
-        <ul className="map-practice__list">
-          {LISTED_BUILDINGS.map((building) => (
-            <li key={building.id}>
-              <button
-                type="button"
-                className="map-practice__choice"
-                aria-pressed={building.id === selected.id}
-                onClick={() => setSelectedId(building.id)}
-              >
-                <span className="map-practice__swatch" style={{ background: buildingLook(building).wall }} />
-                {building.href ? `${building.name} · ${building.place}` : (building.place || building.name)}
-              </button>
-            </li>
-          ))}
-        </ul>
       </aside>
     </div>
   );

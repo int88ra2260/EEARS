@@ -144,11 +144,11 @@ export const BUILDING_STYLES = {
 };
 
 const NAMED = {
-  圖資大樓: { levels: 11, style: 'glass', mark: 'piers', bay: 0.48 },
+  圖資大樓: { levels: 11, style: 'glass', mark: 'piers', bay: 0.48, frame: '#f4efe6', band: '#e7e1d6' },
   行政大樓: { levels: 7, style: 'academic', mark: 'court', bay: 1.2 },
   電資大樓: { levels: 9, style: 'glass', mark: 'piers', bay: 0.7, wall: '#c98468' },
-  學生活動中心: { levels: 6, style: 'academic', mark: 'court', wall: '#a85240' },
-  '海工館 & 通識中心': { levels: 6, style: 'academic', roof: '#7d4034' },
+  學生活動中心: { levels: 6, style: 'academic', mark: 'court', wall: '#a85240', band: '#efe8dc', frame: '#f3eee4' },
+  '海工館 & 通識中心': { levels: 6, style: 'academic', roof: '#7d4034', frame: '#efe6d8' },
   藝術大樓: { levels: 6, style: 'academic', wall: '#c9896c', roof: '#a86a48' },
   材料大樓: { levels: 6, style: 'lab', roof: '#6e3c34' },
   國際研究大樓: { levels: 6, style: 'glass', wall: '#d09078', bay: 0.9 },

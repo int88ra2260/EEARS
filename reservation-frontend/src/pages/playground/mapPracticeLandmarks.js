@@ -10,6 +10,7 @@ const SPECIAL = {
   逸仙館: 'yixian-hall',
   電資大樓: 'ee',
   '海工館 & 通識中心': 'haigong',
+  學生活動中心: 'activity',
   藝術大樓: 'arts',
   材料大樓: 'materials',
   國際研究大樓: 'ir',
@@ -612,7 +613,7 @@ function buildLibraryModel(building, look) {
     const placePier = (x, z) => {
       if (seenPiers.some(([px, pz]) => Math.hypot(px - x, pz - z) < 0.22)) return;
       seenPiers.push([x, z]);
-      piers.push(facadeBox(0.16, height + 0.02, 0.1, x, 0, z, nx, nz));
+      piers.push(facadeBox(0.22, height + 0.04, 0.16, x, 0, z, nx, nz));
     };
     for (let bay = 0; bay <= bays; bay += 1) {
       const [x, z] = pointAt(bay / bays);
@@ -641,6 +642,7 @@ function buildLibraryModel(building, look) {
   if (piers.length) parts.push(part(mergeGeometries(piers), look.frame, 0.76));
   if (windows.length) parts.push(part(mergeGeometries(windows), look.glass, 0.42));
   if (entrances.length) parts.push(part(mergeGeometries(entrances), '#1b2428', 0.4));
+  addEdgeRing(parts, building.footprint, body - 0.02, 0.08, 0.1, look.frame, 0.74);
   const brim = insetFootprint(building.footprint, -0.06);
   const roofTop = addFlatRoof(parts, building, brim, height - 0.04, look, { overhang: 0.04 });
   return { parts, crown: Math.max(height + 0.04, roofTop) };
@@ -947,7 +949,53 @@ function buildEe(building, look) {
 }
 
 function buildHaigong(building, look) {
-  return buildMass(building, look, { podium: true, ribbon: true, minEdge: 2.4 });
+  const height = look.height;
+  const story = height / (look.levels || 6);
+  const parts = [
+    part(extrude(building.footprint, story), '#8d4638', 0.88),
+    part(lift(extrude(insetFootprint(building.footprint, 0.08), height - story), story), look.wall),
+  ];
+  const windows = [];
+  eachEdge(building.footprint, 1.6, (edge) => {
+    addPunched(windows, edge, 5, story, story + (story * 0.22), 0.11, 0.16, 0.55);
+  });
+  const core = [];
+  const edge = longestEdge(building.footprint);
+  if (edge) pushAlong(core, edge, 0.12, 0, 0.55, height + 0.18, 0.42);
+  if (windows.length) parts.push(part(mergeGeometries(windows), look.glass, 0.42));
+  if (core.length) parts.push(part(mergeGeometries(core), look.frame, 0.8));
+  const roofTop = addFlatRoof(parts, building, building.footprint, height - 0.02, look, { overhang: 0.04, plant: false });
+  return { parts, crown: Math.max(height + 0.2, roofTop) };
+}
+
+function buildActivityCenter(building, look) {
+  const height = look.height;
+  const story = height / (look.levels || 6);
+  const podium = story * 1.05;
+  const upper = insetFootprint(building.footprint, 0.16);
+  const parts = [
+    part(extrude(building.footprint, podium), look.band, 0.82),
+    part(lift(extrude(upper, height - podium), podium), look.wall),
+  ];
+  for (let level = 1; level < 6; level += 1) {
+    addEdgeRing(parts, upper, podium + (level * story) - 0.05, 0.055, 0.07, look.frame, 0.78);
+  }
+  const front = longestEdge(building.footprint);
+  if (front) {
+    const canopy = [];
+    const door = [];
+    pushAlong(canopy, front, 0.5, podium * 0.92, Math.min(front.length * 0.22, 2.2), 0.06, 0.42);
+    pushAlong(door, front, 0.5, 0.02, 0.7, podium * 0.72, 0.05);
+    parts.push(part(mergeGeometries(canopy), '#f3eee4', 0.8));
+    parts.push(part(mergeGeometries(door), '#1b2428', 0.45));
+  }
+  const windows = [];
+  eachEdge(upper, 2.2, (edge) => {
+    addPunched(windows, edge, 4, story, podium + (story * 0.25), 0.22, 0.14, 0.95);
+  });
+  if (windows.length) parts.push(part(mergeGeometries(windows), look.glass, 0.42));
+  const roofTop = addFlatRoof(parts, building, upper, height - 0.03, look, { overhang: 0.1, plant: false });
+  return { parts, crown: Math.max(height + 0.04, roofTop) };
 }
 
 function buildArts(building, look) {
@@ -1000,7 +1048,30 @@ function buildMarineRes(building, look) {
 }
 
 function buildMarineCol(building, look) {
-  return buildMass(building, look, { ribbon: true, eave: -0.1, minEdge: 3.2 });
+  const height = look.height;
+  const story = height / (look.levels || 3);
+  const parts = [part(extrude(building.footprint, height), look.wall)];
+  const bands = [];
+  const windows = [];
+  const posts = [];
+  eachEdge(building.footprint, 3, (edge) => {
+    addRibbon(windows, edge, 3, story, story * 0.28);
+    for (let level = 1; level <= 3; level += 1) {
+      pushAlong(bands, edge, 0.5, (level * story) - 0.04, edge.length * 0.9, 0.045, 0.18);
+    }
+  });
+  const front = longestEdge(building.footprint);
+  if (front) {
+    const count = Math.max(4, Math.round(front.length / 1.35));
+    for (let index = 0; index < count; index += 1) {
+      pushAlong(posts, front, (index + 0.5) / count, 0, 0.1, story * 0.92, 0.1);
+    }
+  }
+  if (bands.length) parts.push(part(mergeGeometries(bands), '#f4efe6', 0.78));
+  if (windows.length) parts.push(part(mergeGeometries(windows), look.glass, 0.42));
+  if (posts.length) parts.push(part(mergeGeometries(posts), look.frame, 0.8));
+  const roofTop = addFlatRoof(parts, building, building.footprint, height - 0.02, look, { overhang: 0.18, plant: false });
+  return { parts, crown: Math.max(height + 0.05, roofTop) };
 }
 
 function buildEngBlock(building, look) {
@@ -1033,6 +1104,7 @@ const BUILDERS = {
   'yixian-hall': buildYixianHall,
   ee: buildEe,
   haigong: buildHaigong,
+  activity: buildActivityCenter,
   arts: buildArts,
   materials: buildMaterials,
   ir: buildIr,

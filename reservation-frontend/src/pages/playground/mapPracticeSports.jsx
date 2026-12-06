@@ -696,7 +696,7 @@ function drape(shape, lift) {
 function MeshPaint({ geometry, color }) {
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry} frustumCulled={false} raycast={() => null}>
+    <mesh geometry={geometry} frustumCulled={false} castShadow receiveShadow raycast={() => null}>
       <meshStandardMaterial color={color} roughness={1} metalness={0} side={THREE.DoubleSide} />
     </mesh>
   );
@@ -705,7 +705,7 @@ function Surface({ shape, color, lift }) {
   const geometry = useMemo(() => drape(shape, lift), [lift, shape]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry} frustumCulled={false} raycast={() => null}>
+    <mesh geometry={geometry} frustumCulled={false} receiveShadow raycast={() => null}>
       <meshStandardMaterial color={color} roughness={1} metalness={0} side={THREE.DoubleSide} />
     </mesh>
   );
