@@ -10,6 +10,7 @@ import MAP_PRACTICE_COVER from './mapPracticeCover';
 import { MAP_PRACTICE_PLANTS, MAP_PRACTICE_ROADS } from './mapPracticeDressing';
 import MAP_PRACTICE_TERRAIN, { sampleGroundHeight } from './mapPracticeTerrain';
 import SportsGround, { insideParking, insideScienceCourt, insideSports } from './mapPracticeSports';
+import { canUseWebGL, useMapStage } from './mapPracticeStage';
 import './MapPracticePage.css';
 
 function campusFocus(buildings) {
@@ -537,7 +538,7 @@ function SignShape() {
 const SIGN_SCALE = 1.75;
 const RECORD_CLOUD_SCALE = 2.7;
 
-function FunctionSpot({ spot, selected, onSelect }) {
+function FunctionSpot({ spot, selected, onSelect, compact = false }) {
   const [, pointerProps] = usePointerTarget(onSelect, spot.id);
   const [x, z] = spot.position;
   const y = spot.kind === 'cloud' ? spot.altitude : sampleGroundHeight(x, z);
@@ -555,15 +556,17 @@ function FunctionSpot({ spot, selected, onSelect }) {
       <group position={[0, pinY - stem, 0]}>
         <PinStem height={stem} lean={lean} />
       </group>
-      <Html
-        position={[lean, pinY, 0]}
-        center
-        distanceFactor={selected ? 32 : 40}
-        zIndexRange={[30, 0]}
-        style={{ pointerEvents: 'none' }}
-      >
-        <FunctionPin name={spot.name} current={selected} onSelect={() => onSelect(spot.id)} />
-      </Html>
+      {!compact || selected ? (
+        <Html
+          position={[lean, pinY, 0]}
+          center
+          distanceFactor={selected ? 32 : 40}
+          zIndexRange={[30, 0]}
+          style={{ pointerEvents: 'none' }}
+        >
+          <FunctionPin name={spot.name} current={selected} onSelect={() => onSelect(spot.id)} />
+        </Html>
+      ) : null}
     </group>
   );
 }
@@ -580,7 +583,7 @@ function ToyFill() {
   );
 }
 
-function LandmarkBuilding({ building, base, selected, onSelect }) {
+function LandmarkBuilding({ building, base, selected, onSelect, compact = false }) {
   const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
   const quiet = isContextBuilding(building);
   const interactive = !quiet && Boolean(building.href);
@@ -641,7 +644,7 @@ function LandmarkBuilding({ building, base, selected, onSelect }) {
           {...(interactive ? pointerProps : { raycast: () => null })}
         />
       ))}
-      {interactive ? (
+      {interactive && (!compact || selected) ? (
         <group position={[x, base + model.crown + 0.02, z]}>
           <PinStem height={PIN_RAISE[building.id] || 0.86} lean={PIN_LEAN[building.id] || 0} />
           <Html
@@ -659,7 +662,7 @@ function LandmarkBuilding({ building, base, selected, onSelect }) {
   );
 }
 
-function Building({ building, base, selected, onSelect }) {
+function Building({ building, base, selected, onSelect, compact = false }) {
   const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
   const [width, height, depth] = building.size;
   const [x, z] = building.position;
@@ -667,7 +670,15 @@ function Building({ building, base, selected, onSelect }) {
   const interactive = Boolean(building.href);
 
   if (building.footprint) {
-    return <LandmarkBuilding building={building} base={base} selected={selected} onSelect={onSelect} />;
+    return (
+      <LandmarkBuilding
+        building={building}
+        base={base}
+        selected={selected}
+        onSelect={onSelect}
+        compact={compact}
+      />
+    );
   }
 
   return (
@@ -1308,7 +1319,22 @@ function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function flightPose(id) {
+function defaultPose(compact = false) {
+  return {
+    camera: new THREE.Vector3(
+      CAMPUS_FOCUS[0] + 8 + VIEW_WEST,
+      CAMPUS_FOCUS_HEIGHT + (compact ? 9 : 7),
+      CAMPUS_FOCUS[1] + (compact ? 26 : 22) + VIEW_SOUTH,
+    ),
+    target: new THREE.Vector3(
+      CAMPUS_FOCUS[0] + VIEW_WEST,
+      CAMPUS_FOCUS_HEIGHT + 0.8,
+      CAMPUS_FOCUS[1] + VIEW_SOUTH,
+    ),
+  };
+}
+
+function flightPose(id, compact = false) {
   const building = MAP_PRACTICE_BUILDINGS.find((item) => item.id === id && item.href);
   let focus = null;
   let span = 4;
@@ -1332,18 +1358,29 @@ function flightPose(id) {
     }
   }
   const distance = Math.min(26, Math.max(15, 13 + (span * 0.72)));
-  const offset = FLIGHT_DIRECTION.clone().multiplyScalar(distance);
+  const offset = FLIGHT_DIRECTION.clone().multiplyScalar(compact ? distance * 1.12 : distance);
   const right = new THREE.Vector3()
     .crossVectors(offset.clone().negate().normalize(), new THREE.Vector3(0, 1, 0))
     .normalize();
-  const target = focus.clone().addScaledVector(right, PANEL_SHIFT);
+  const towardCamera = offset.clone();
+  towardCamera.y = 0;
+  if (towardCamera.lengthSq() > 0) towardCamera.normalize();
+  const target = focus.clone()
+    .addScaledVector(right, compact ? 0 : PANEL_SHIFT)
+    .addScaledVector(towardCamera, compact ? Math.min(3.2, span * 0.35) : 0);
   const camera = focus.clone().add(offset);
   const floor = groundClearance(camera.x, camera.z) + 0.4;
   if (camera.y < floor) camera.y = floor;
   return { target, camera };
 }
 
-function GroundedOrbit({ selectedId, flightNonce, onArrive }) {
+function GroundedOrbit({
+  selectedId,
+  flightNonce,
+  resetNonce,
+  compact,
+  onArrive,
+}) {
   const controls = useRef(null);
   const flight = useRef(null);
   const arrive = useRef(onArrive);
@@ -1354,9 +1391,27 @@ function GroundedOrbit({ selectedId, flightNonce, onArrive }) {
   arrive.current = onArrive;
 
   useEffect(() => {
+    if (!resetNonce) return undefined;
+    const orbit = controls.current;
+    const pose = defaultPose(compact);
+    if (!orbit?.object || !pose) return undefined;
+    fromPos.current.copy(orbit.object.position);
+    fromTarget.current.copy(orbit.target);
+    toTarget.current.copy(pose.target);
+    toPos.current.copy(pose.camera);
+    flight.current = {
+      elapsed: 0,
+      duration: reducedMotion() ? 0 : FLIGHT_SECONDS,
+      id: null,
+    };
+    orbit.enabled = false;
+    return undefined;
+  }, [compact, resetNonce]);
+
+  useEffect(() => {
     if (!flightNonce) return undefined;
     const orbit = controls.current;
-    const pose = flightPose(selectedId);
+    const pose = flightPose(selectedId, compact);
     if (!orbit?.object || !pose) return undefined;
     fromPos.current.copy(orbit.object.position);
     fromTarget.current.copy(orbit.target);
@@ -1369,7 +1424,7 @@ function GroundedOrbit({ selectedId, flightNonce, onArrive }) {
     };
     orbit.enabled = false;
     return undefined;
-  }, [flightNonce, selectedId]);
+  }, [compact, flightNonce, selectedId]);
 
   useFrame((_, delta) => {
     const orbit = controls.current;
@@ -1573,31 +1628,34 @@ function HillSign() {
   );
 }
 
-function Daylight() {
+function Daylight({ lean = false }) {
   const light = useRef(null);
   const target = useRef(null);
   const gl = useThree((state) => state.gl);
 
   useLayoutEffect(() => {
-    gl.shadowMap.enabled = true;
+    gl.shadowMap.enabled = !lean;
     gl.shadowMap.type = THREE.PCFSoftShadowMap;
     const sun = light.current;
     const aim = target.current;
     if (!sun || !aim) return undefined;
     sun.target = aim;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.bias = -0.00035;
-    sun.shadow.normalBias = 0.012;
-    const camera = sun.shadow.camera;
-    camera.near = 8;
-    camera.far = 190;
-    camera.left = -72;
-    camera.right = 72;
-    camera.top = 72;
-    camera.bottom = -72;
-    camera.updateProjectionMatrix();
+    sun.castShadow = !lean;
+    if (!lean) {
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.bias = -0.00035;
+      sun.shadow.normalBias = 0.012;
+      const camera = sun.shadow.camera;
+      camera.near = 8;
+      camera.far = 190;
+      camera.left = -72;
+      camera.right = 72;
+      camera.top = 72;
+      camera.bottom = -72;
+      camera.updateProjectionMatrix();
+    }
     return undefined;
-  }, [gl]);
+  }, [gl, lean]);
 
   return (
     <>
@@ -1605,19 +1663,44 @@ function Daylight() {
         ref={light}
         position={[CAMPUS_FOCUS[0] - 28, 72, CAMPUS_FOCUS[1] - 16]}
         intensity={1.4}
-        castShadow
+        castShadow={!lean}
       />
       <object3D ref={target} position={[CAMPUS_FOCUS[0], 1, CAMPUS_FOCUS[1]]} />
     </>
   );
 }
 
-function PracticeScene({ selectedId, flightNonce, onSelect, onArrive }) {
+function WebGLGuard({ onLost }) {
+  const gl = useThree((state) => state.gl);
+
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const lose = (event) => {
+      event.preventDefault();
+      onLost();
+    };
+    canvas.addEventListener('webglcontextlost', lose);
+    return () => canvas.removeEventListener('webglcontextlost', lose);
+  }, [gl, onLost]);
+
+  return null;
+}
+
+function PracticeScene({
+  selectedId,
+  flightNonce,
+  resetNonce,
+  compact,
+  lean,
+  onSelect,
+  onArrive,
+  onLost,
+}) {
   return (
     <>
       <color attach="background" args={['#d4eefb']} />
       <hemisphereLight args={['#f5fbff', '#e7d8c0', 0.82]} />
-      <Daylight />
+      <Daylight lean={lean} />
       <DaySky />
       <Sea />
       <Terrain />
@@ -1630,7 +1713,13 @@ function PracticeScene({ selectedId, flightNonce, onSelect, onArrive }) {
       <CampusDressing />
       <ToyFill />
       {CAMPUS_FUNCTIONS.map((spot) => (
-        <FunctionSpot key={spot.id} spot={spot} selected={spot.id === selectedId} onSelect={onSelect} />
+        <FunctionSpot
+          key={spot.id}
+          spot={spot}
+          selected={spot.id === selectedId}
+          onSelect={onSelect}
+          compact={compact}
+        />
       ))}
       {MAP_PRACTICE_BUILDINGS.map((building) => (
         <Building
@@ -1639,9 +1728,17 @@ function PracticeScene({ selectedId, flightNonce, onSelect, onArrive }) {
           base={buildingBase(building)}
           selected={building.id === selectedId}
           onSelect={onSelect}
+          compact={compact}
         />
       ))}
-      <GroundedOrbit selectedId={selectedId} flightNonce={flightNonce} onArrive={onArrive} />
+      <GroundedOrbit
+        selectedId={selectedId}
+        flightNonce={flightNonce}
+        resetNonce={resetNonce}
+        compact={compact}
+        onArrive={onArrive}
+      />
+      <WebGLGuard onLost={onLost} />
     </>
   );
 }
@@ -1654,79 +1751,156 @@ const LIBRARY_ID = 'osm-204056231';
 
 export default function MapPracticePage() {
   const navigate = useNavigate();
+  const stage = useMapStage();
   const [selectedId, setSelectedId] = useState(LIBRARY_ID);
   const [flightNonce, setFlightNonce] = useState(0);
+  const [resetNonce, setResetNonce] = useState(0);
+  const [flying, setFlying] = useState(false);
+  const [sheet, setSheet] = useState('peek');
+  const [webglOk, setWebglOk] = useState(canUseWebGL);
+  const [pageHidden, setPageHidden] = useState(false);
   const selected = FUNCTION_ENTRIES.find((item) => item.id === selectedId)
     || MAP_PRACTICE_BUILDINGS.find((item) => item.id === selectedId)
     || MAP_PRACTICE_BUILDINGS[0];
   const choose = (id) => {
     setSelectedId(id);
     setFlightNonce((value) => value + 1);
+    setFlying(true);
+    if (stage.compact) setSheet('peek');
   };
-  const openSelection = (id) => {
+  const resetView = () => {
+    setResetNonce((value) => value + 1);
+    setFlying(true);
+  };
+  const finishFlight = (id) => {
+    setFlying(false);
+    if (!id) return;
     const entry = FUNCTION_ENTRIES.find((item) => item.id === id);
     if (entry?.href) navigate(entry.href);
   };
+  const cycleSheet = () => {
+    setSheet((value) => {
+      if (value === 'collapsed') return 'peek';
+      if (value === 'peek') return 'open';
+      return 'collapsed';
+    });
+  };
+
+  useEffect(() => {
+    const onVisibility = () => setPageHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!flying) return undefined;
+    const timer = window.setTimeout(() => setFlying(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [flying, flightNonce, resetNonce]);
+
+  const pose = defaultPose(stage.compact);
+  const frameloop = pageHidden
+    ? 'never'
+    : (flying || (!stage.compact && !stage.lean) ? 'always' : 'demand');
+  const showMap = webglOk;
 
   return (
-    <div className="map-practice">
-      <div className="map-practice__stage" aria-hidden="true">
-        <Canvas
-          camera={{
-            position: [
-              CAMPUS_FOCUS[0] + 8 + VIEW_WEST,
-              CAMPUS_FOCUS_HEIGHT + 7,
-              CAMPUS_FOCUS[1] + 22 + VIEW_SOUTH,
-            ],
-            fov: 42,
-          }}
-          shadows="soft"
-          dpr={[1, 1.5]}
-        >
-          <Suspense fallback={null}>
-            <PracticeScene
-              selectedId={selected.id}
-              flightNonce={flightNonce}
-              onSelect={choose}
-              onArrive={openSelection}
-            />
-          </Suspense>
-        </Canvas>
-      </div>
-
-      <aside className="map-practice__panel">
-        <div>
-          <p className="map-practice__kicker">練習場</p>
-          <h1 className="map-practice__title">3D 地圖</h1>
+    <div className={[
+      'map-practice',
+      stage.compact ? 'map-practice--compact' : '',
+      showMap ? '' : 'map-practice--fallback',
+    ].filter(Boolean).join(' ')}>
+      {showMap ? (
+        <div className="map-practice__stage" aria-hidden="true">
+          <Canvas
+            camera={{
+              position: pose.camera.toArray(),
+              fov: 42,
+            }}
+            shadows={stage.lean ? false : 'soft'}
+            dpr={stage.lean ? [1, 1] : [1, 1.5]}
+            frameloop={frameloop}
+          >
+            <Suspense fallback={null}>
+              <PracticeScene
+                selectedId={selected.id}
+                flightNonce={flightNonce}
+                resetNonce={resetNonce}
+                compact={stage.compact}
+                lean={stage.lean}
+                onSelect={choose}
+                onArrive={finishFlight}
+                onLost={() => setWebglOk(false)}
+              />
+            </Suspense>
+          </Canvas>
         </div>
-        <p className="map-practice__note">
-          點功能或地圖上的名稱，鏡頭飛到後就進入該頁。拖曳可以旋轉，滾輪可以拉近。
-        </p>
-        <ul className="map-practice__functions">
-          {FUNCTION_ENTRIES.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                className="map-practice__function"
-                aria-pressed={item.id === selected.id}
-                onClick={() => choose(item.id)}
-              >
-                {item.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div>
-          <p className="map-practice__summary">{selected.href ? selected.name : (selected.place || selected.name)}</p>
-          {selected.href && selected.place ? (
-            <p className="map-practice__where">在{selected.place}</p>
-          ) : null}
-          <p className="map-practice__body">{selected.summary}</p>
-          {selected.href ? (
-            <Link className="map-practice__link" to={selected.href}>
-              前往{selected.name}
-            </Link>
-          ) : null}
+      ) : null}
+
+      {showMap ? (
+        <button type="button" className="map-practice__reset" onClick={resetView}>
+          回到全景
+        </button>
+      ) : null}
+
+      <aside
+        className={[
+          'map-practice__panel',
+          stage.compact && showMap ? 'map-practice__panel--sheet' : '',
+          stage.compact && showMap ? `map-practice__panel--${sheet}` : '',
+        ].filter(Boolean).join(' ')}
+      >
+        {stage.compact && showMap ? (
+          <button
+            type="button"
+            className="map-practice__sheet-handle"
+            aria-expanded={sheet !== 'collapsed'}
+            onClick={cycleSheet}
+          >
+            <span className="map-practice__sheet-grip" />
+            <span className="map-practice__sheet-label">
+              {sheet === 'open' ? '收合功能' : selected.name}
+            </span>
+          </button>
+        ) : null}
+        <div className="map-practice__sheet-body">
+          <div className="map-practice__intro">
+            <p className="map-practice__kicker">練習場</p>
+            <h1 className="map-practice__title">3D 地圖</h1>
+          </div>
+          <p className="map-practice__note">
+            {showMap
+              ? (stage.compact
+                ? '點功能，鏡頭飛到後就進入該頁。單指可以旋轉，雙指可以縮放。'
+                : '點功能或地圖上的名稱，鏡頭飛到後就進入該頁。拖曳可以旋轉，滾輪可以拉近。')
+              : '這台裝置目前無法顯示立體地圖，仍可從下面的功能進入頁面。'}
+          </p>
+          <ul className="map-practice__functions">
+            {FUNCTION_ENTRIES.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className="map-practice__function"
+                  aria-pressed={item.id === selected.id}
+                  onClick={() => choose(item.id)}
+                >
+                  {item.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="map-practice__detail">
+            <p className="map-practice__summary">{selected.href ? selected.name : (selected.place || selected.name)}</p>
+            {selected.href && selected.place ? (
+              <p className="map-practice__where">在{selected.place}</p>
+            ) : null}
+            <p className="map-practice__body">{selected.summary}</p>
+            {selected.href ? (
+              <Link className="map-practice__link" to={selected.href}>
+                前往{selected.name}
+              </Link>
+            ) : null}
+          </div>
         </div>
       </aside>
     </div>
