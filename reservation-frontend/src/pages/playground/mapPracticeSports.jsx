@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import MAP_PRACTICE_BUILDINGS from './mapPracticeBuildings';
 import { sampleGroundHeight } from './mapPracticeTerrain';
 
 const TRACK_OUTER = [
@@ -46,7 +47,7 @@ const POOLS = [
   [[14.33, 78.2], [14.33, 76.97], [16.74, 76.97], [16.74, 78.2]],
 ];
 
-const DIKE = [
+export const DIKE = [
   [33.51, 84.39], [33.11, 84.61], [32.93, 84.56], [17.6, 80.44],
   [11.5, 78.74], [9.66, 78.23], [-2.45, 74.78], [-13.02, 71.78],
 ];
@@ -64,7 +65,7 @@ const BREAKWATERS = [
 
 const GROYNE = [[-0.24, 63.74], [-5.13, 66.12]];
 
-const SAND_EDGE = [
+export const SAND_EDGE = [
   [-12.5, 10], [-12, 14], [-12, 18], [-11.5, 22], [-11, 26], [-10.5, 30],
   [-10.5, 34], [-11.5, 38], [-14.5, 42], [-19, 46], [-22, 50], [-23, 54],
   [-23, 58], [-23, 62], [-21.5, 66],
@@ -145,8 +146,37 @@ function ringHas(ring, x, z) {
   return inside;
 }
 
+// 海堤停車場在棒球場西側、海堤內側。長邊順著堤線，不要用軸對齊方框。
+const SEAWALL_LOT = [
+  [-9.2, 66.4],
+  [-5.2, 67.7],
+  [-4.8, 66.2],
+  [-8.6, 65.0],
+];
+
+const SEAWALL_AISLE = [
+  [-8.9, 65.7],
+  [-5.0, 66.9],
+];
+
+const CAMPUS_HEM = [
+  [-8.4, 64.6],
+  [-3.1, 64.2],
+  [-2.7, 73.0],
+  [-7.8, 71.8],
+];
+
+const CAMPUS_RIM = [
+  [-7.6, 65.4],
+  [-8.2, 68.2],
+  [-7.2, 71.2],
+  [-4.2, 72.6],
+  [-3.2, 68.4],
+  [-3.4, 65.2],
+];
+
 export function insideParking(x, z) {
-  return PARKING_LOTS.some((ring) => ringHas(ring, x, z));
+  return PARKING_LOTS.some((ring) => ringHas(ring, x, z)) || ringHas(SEAWALL_LOT, x, z);
 }
 
 const SCIENCE_PADS = [
@@ -229,6 +259,7 @@ function LotCars({ cars }) {
     return geometry;
   }, []);
   useLayoutEffect(() => {
+    if (!cars.length || !bodyRef.current || !cabinRef.current) return;
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
     cars.forEach((car, index) => {
@@ -380,6 +411,140 @@ function StreetVerge() {
   );
 }
 
+function orientedRect(x, z, ry, length, width) {
+  const fx = Math.sin(ry);
+  const fz = Math.cos(ry);
+  const nx = Math.cos(ry);
+  const nz = -Math.sin(ry);
+  const hx = fx * length * 0.5;
+  const hz = fz * length * 0.5;
+  const wx = nx * width * 0.5;
+  const wz = nz * width * 0.5;
+  return polygonShape([
+    [x - hx - wx, z - hz - wz],
+    [x + hx - wx, z + hz - wz],
+    [x + hx + wx, z + hz + wz],
+    [x - hx + wx, z - hz + wz],
+  ]);
+}
+
+function dikeLand(x, z, margin = 0.9) {
+  for (let index = 0; index < DIKE.length - 1; index += 1) {
+    const [x1, z1] = DIKE[index];
+    const [x2, z2] = DIKE[index + 1];
+    const low = Math.min(x1, x2);
+    const high = Math.max(x1, x2);
+    if (x < low || x > high || x1 === x2) continue;
+    const t = (x - x1) / (x2 - x1);
+    return z < z1 + ((z2 - z1) * t) - margin;
+  }
+  return sampleGroundHeight(x, z) >= 0.2;
+}
+
+function dryLotPoint(x, z) {
+  return ringHas(SEAWALL_LOT, x, z)
+    && sampleGroundHeight(x, z) >= 0.05
+    && dikeLand(x, z);
+}
+
+function seawallLayout() {
+  const [start, end] = SEAWALL_AISLE;
+  const dx = end[0] - start[0];
+  const dz = end[1] - start[1];
+  const length = Math.hypot(dx, dz) || 1;
+  const ry = Math.atan2(dx, dz);
+  const nx = Math.cos(ry);
+  const nz = -Math.sin(ry);
+  const lines = [];
+  const cars = [];
+  const lamps = [];
+  if (dryLotPoint((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)) {
+    lines.push(orientedRect((start[0] + end[0]) / 2, (start[1] + end[1]) / 2, ry, length - 0.4, 0.06));
+  }
+  const step = 0.36;
+  const count = Math.floor(length / step);
+  for (let index = 1; index < count; index += 1) {
+    const t = index / count;
+    const x = start[0] + (dx * t);
+    const z = start[1] + (dz * t);
+    if (!dryLotPoint(x, z)) continue;
+    lines.push(orientedRect(x, z, ry + (Math.PI / 2), 1.15, 0.045));
+    [-1, 1].forEach((side) => {
+      if ((index + (side > 0 ? 0 : 2)) % 5 === 0) return;
+      const carX = x + (nx * 0.42 * side);
+      const carZ = z + (nz * 0.42 * side);
+      if (!dryLotPoint(carX, carZ)) return;
+      cars.push({
+        x: carX,
+        z: carZ,
+        ry: ry + (Math.PI / 2) + (side < 0 ? Math.PI : 0),
+        tint: (index + side + 4) % LOT_COLORS.length,
+      });
+    });
+    if (index % 5 === 2) lamps.push([x, z, ry]);
+  }
+  return {
+    pad: polygonShape(SEAWALL_LOT),
+    lines,
+    cars,
+    lamps,
+    booth: { x: -5.4, z: 66.35, ry },
+  };
+}
+
+function SeawallBooth({ x, z, ry }) {
+  const y = sampleGroundHeight(x, z);
+  return (
+    <group position={[x, y, z]} rotation={[0, ry, 0]} raycast={() => null}>
+      <mesh position={[0, 0.16, 0]} raycast={() => null}>
+        <boxGeometry args={[0.55, 0.32, 0.42]} />
+        <meshStandardMaterial color="#f4f0e6" roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.34, 0]} raycast={() => null}>
+        <boxGeometry args={[0.64, 0.06, 0.5]} />
+        <meshStandardMaterial color="#5c564e" roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.18, 0.22]} raycast={() => null}>
+        <boxGeometry args={[0.28, 0.16, 0.03]} />
+        <meshStandardMaterial color="#d5e4ef" roughness={0.6} />
+      </mesh>
+    </group>
+  );
+}
+
+function SeawallLamp({ x, z }) {
+  const y = sampleGroundHeight(x, z);
+  return (
+    <group position={[x, y, z]} raycast={() => null}>
+      <mesh position={[0, 0.42, 0]} raycast={() => null}>
+        <boxGeometry args={[0.04, 0.84, 0.04]} />
+        <meshStandardMaterial color="#5c564e" roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.86, 0]} raycast={() => null}>
+        <boxGeometry args={[0.16, 0.05, 0.16]} />
+        <meshStandardMaterial color="#efe6d4" roughness={1} />
+      </mesh>
+    </group>
+  );
+}
+
+function SeawallParking() {
+  const scene = useMemo(() => seawallLayout(), []);
+  return (
+    <group raycast={() => null}>
+      <Surface shape={scene.pad} color="#8a847c" lift={0.05} />
+      {scene.lines.map((shape, index) => (
+        <Surface key={`sea-stall-${index}`} shape={shape} color="#f4f0e6" lift={0.075} />
+      ))}
+      <LotCars cars={scene.cars} />
+      {scene.lamps.map(([x, z]) => (
+        <SeawallLamp key={`sea-lamp-${x}`} x={x} z={z} />
+      ))}
+      <SeawallBooth x={scene.booth.x} z={scene.booth.z} ry={scene.booth.ry} />
+    </group>
+  );
+}
+
 function ParkingGround() {
   const scene = useMemo(() => ({
     pads: PARKING_LOTS.map((ring) => polygonShape(ring)),
@@ -395,6 +560,7 @@ function ParkingGround() {
         <Surface key={`stall-${index}`} shape={shape} color="#f7f4ee" lift={0.065} />
       ))}
       <LotCars cars={scene.cars} />
+      <SeawallParking />
       <StreetVerge />
     </group>
   );
@@ -693,10 +859,10 @@ function drape(shape, lift) {
   return geometry;
 }
 
-function MeshPaint({ geometry, color }) {
+function MeshPaint({ geometry, color, cast = true }) {
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry} frustumCulled={false} castShadow receiveShadow raycast={() => null}>
+    <mesh geometry={geometry} frustumCulled={false} castShadow={cast} receiveShadow raycast={() => null}>
       <meshStandardMaterial color={color} roughness={1} metalness={0} side={THREE.DoubleSide} />
     </mesh>
   );
@@ -1043,6 +1209,53 @@ function walkLine(points, step) {
     }
   }
   return samples;
+}
+
+function clearOfWall(x, z, margin) {
+  let nearest = Infinity;
+  for (let index = 0; index < BEACH_WALL.length - 1; index += 1) {
+    const [x1, z1] = BEACH_WALL[index];
+    const [x2, z2] = BEACH_WALL[index + 1];
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const lengthSq = (dx * dx) + (dz * dz) || 1;
+    const t = Math.max(0, Math.min(1, (((x - x1) * dx) + ((z - z1) * dz)) / lengthSq));
+    nearest = Math.min(nearest, Math.hypot(x - (x1 + (dx * t)), z - (z1 + (dz * t))));
+  }
+  return nearest > margin;
+}
+
+function sandBand(points, near, far, lift, prefer) {
+  const dense = densify(points, 1.1);
+  const left = offsetPolyline(dense, near, prefer);
+  const right = offsetPolyline(dense, far, prefer);
+  const positions = [];
+  const indices = [];
+  for (let index = 0; index < left.length - 1; index += 1) {
+    const quad = [left[index], right[index], left[index + 1], right[index + 1]];
+    if (quad.some(([x, z]) => !clearOfWall(x, z, 1.4))) continue;
+    const start = positions.length / 3;
+    quad.forEach(([x, z]) => {
+      positions.push(x, sampleGroundHeight(x, z) + lift, z);
+    });
+    indices.push(start, start + 1, start + 2, start + 2, start + 1, start + 3);
+  }
+  if (!indices.length) return null;
+  return setGeometry(positions, indices);
+}
+
+function shoreStones(points, step) {
+  return walkLine(points, step)
+    .filter((_, index) => index % 2 === 0)
+    .map((point, index) => ({
+      ...point,
+      x: point.x + (((index % 5) - 2) * 0.38),
+      z: point.z + (((index % 3) - 1) * 0.3),
+      ry: point.ry + (index * 0.65),
+      sx: 1.15 + ((index % 3) * 0.4),
+      sy: 0.42 + ((index % 4) * 0.18),
+      sz: 0.95 + ((index % 2) * 0.35),
+    }));
 }
 
 function rockScatter(points, step) {
@@ -1395,6 +1608,862 @@ function CampusGate() {
   );
 }
 
+const SAND_WORD = [
+  [
+    [[0.04, 0.02], [0.04, 0.98]],
+    [[0.04, 0.98], [0.62, 0.02]],
+    [[0.62, 0.02], [0.62, 0.98]],
+  ],
+  [
+    [[0.08, 0.98], [0.58, 0.98]],
+    [[0.08, 0.98], [0.08, 0.52]],
+    [[0.08, 0.52], [0.56, 0.52]],
+    [[0.56, 0.52], [0.56, 0.02]],
+    [[0.08, 0.02], [0.56, 0.02]],
+  ],
+  [
+    [[0.02, 0.98], [0.32, 0.48]],
+    [[0.62, 0.98], [0.32, 0.48]],
+    [[0.32, 0.48], [0.32, 0.02]],
+  ],
+  [
+    [[0.06, 0.98], [0.56, 0.98]],
+    [[0.06, 0.98], [0.06, 0.5]],
+    [[0.06, 0.5], [0.56, 0.5]],
+    [[0.56, 0.5], [0.56, 0.02]],
+    [[0.06, 0.02], [0.56, 0.02]],
+  ],
+  [
+    [[0.04, 0.98], [0.04, 0.2]],
+    [[0.04, 0.2], [0.58, 0.12]],
+    [[0.58, 0.12], [0.58, 0.98]],
+  ],
+];
+
+function sandStrokeJitter(index) {
+  const raw = Math.sin(index * 12.9898) * 43758.5453;
+  return raw - Math.floor(raw) - 0.5;
+}
+
+function pushSandStrip(positions, indices, start, end, lateral, half, lift) {
+  const dx = end[0] - start[0];
+  const dz = end[1] - start[1];
+  const length = Math.hypot(dx, dz) || 1;
+  const nx = -dz / length;
+  const nz = dx / length;
+  const steps = Math.max(1, Math.ceil(length / 0.85));
+  for (let step = 0; step < steps; step += 1) {
+    const t0 = step / steps;
+    const t1 = (step + 1) / steps;
+    const a = [start[0] + (dx * t0), start[1] + (dz * t0)];
+    const b = [start[0] + (dx * t1), start[1] + (dz * t1)];
+    const cursor = positions.length / 3;
+    [
+      [a[0] + (nx * (lateral - half)), a[1] + (nz * (lateral - half))],
+      [a[0] + (nx * (lateral + half)), a[1] + (nz * (lateral + half))],
+      [b[0] + (nx * (lateral - half)), b[1] + (nz * (lateral - half))],
+      [b[0] + (nx * (lateral + half)), b[1] + (nz * (lateral + half))],
+    ].forEach(([x, z]) => {
+      positions.push(x, sampleGroundHeight(x, z) + lift, z);
+    });
+    indices.push(cursor, cursor + 1, cursor + 2, cursor + 2, cursor + 1, cursor + 3);
+  }
+}
+
+function defaultViewCamera() {
+  const onPlain = MAP_PRACTICE_BUILDINGS.filter((building) => (
+    sampleGroundHeight(building.position[0], building.position[1]) < 3
+  ));
+  const source = onPlain.length > 0 ? onPlain : MAP_PRACTICE_BUILDINGS;
+  const focusX = source.reduce((sum, building) => sum + building.position[0], 0) / source.length;
+  const focusZ = source.reduce((sum, building) => sum + building.position[1], 0) / source.length;
+  return [focusX + 8 - 24, focusZ + 22 - 6];
+}
+
+function buildSandWord() {
+  const south = BEACH_WALL[0];
+  const north = BEACH_WALL[BEACH_WALL.length - 1];
+  const dx = north[0] - south[0];
+  const dz = north[1] - south[1];
+  const span = Math.hypot(dx, dz) || 1;
+  const seaward = [dz / span, -dx / span];
+  const along = 0.46;
+  const center = [
+    south[0] + (dx * along) + (seaward[0] * 9.4),
+    south[1] + (dz * along) + (seaward[1] * 9.4),
+  ];
+  const camera = defaultViewCamera();
+  let toX = camera[0] - center[0];
+  let toZ = camera[1] - center[1];
+  const toLen = Math.hypot(toX, toZ) || 1;
+  toX /= toLen;
+  toZ /= toLen;
+  // 沙灘這一側來看，字要上下左右對調才讀得正。
+  toX = -toX;
+  toZ = -toZ;
+  const up = [toX, toZ];
+  const across = [-up[1], up[0]];
+  const letterHeight = 6.6;
+  const advance = 0.9;
+  const localWidth = ((SAND_WORD.length - 1) * advance) + 0.64;
+  const originX = -localWidth / 2;
+  const groove = [];
+  const grooveIndex = [];
+  const berm = [];
+  const bermIndex = [];
+  const place = (lx, ly) => [
+    center[0] + (across[0] * (originX + lx) * letterHeight) + (up[0] * (ly - 0.5) * letterHeight),
+    center[1] + (across[1] * (originX + lx) * letterHeight) + (up[1] * (ly - 0.5) * letterHeight),
+  ];
+  SAND_WORD.forEach((letter, letterIndex) => {
+    const shift = (letterIndex - 2) * 0.03;
+    letter.forEach((stroke, strokeIndex) => {
+      const jitter = sandStrokeJitter((letterIndex * 17) + strokeIndex) * 0.045;
+      const start = place(stroke[0][0] + (letterIndex * advance) + shift, stroke[0][1] + jitter);
+      const end = place(stroke[1][0] + (letterIndex * advance) + shift, stroke[1][1] - (jitter * 0.6));
+      pushSandStrip(groove, grooveIndex, start, end, 0, 0.42, 0.018);
+      pushSandStrip(berm, bermIndex, start, end, 0.56, 0.14, 0.12);
+    });
+  });
+  return {
+    groove: setGeometry(groove, grooveIndex),
+    berm: setGeometry(berm, bermIndex),
+  };
+}
+
+const NORTH_MOLE = [
+  [-13.02, 71.78],
+  [-22.6, 76.4],
+  [-40.4, 85.2],
+  [-57.6, 93.2],
+];
+
+const SOUTH_MOLE = [
+  [-63.3, 128.7],
+  [-50.4, 136.8],
+  [-37.6, 145.4],
+  [-23.2, 155.2],
+  [-11.4, 163.2],
+];
+
+const QIJIN_SHORE = [
+  [-10.5, 164.2],
+  [1.6, 171.4],
+  [11.2, 163.6],
+  [19.4, 149.2],
+  [27.6, 145.4],
+  [40.8, 151.6],
+  [64.2, 165.8],
+  [79.4, 188.6],
+  [71.2, 222.4],
+  [46.8, 230.2],
+  [20.4, 206.8],
+  [4.2, 184.6],
+  [-4.6, 172.8],
+];
+
+const QIJIN_HILL = [25.2, 154.6];
+
+function seaBand(left, right, leftY, rightY) {
+  const positions = [];
+  const indices = [];
+  left.forEach(([x, z], index) => {
+    positions.push(x, leftY, z);
+    const other = right[index];
+    positions.push(other[0], rightY, other[1]);
+  });
+  for (let index = 0; index < left.length - 1; index += 1) {
+    const start = index * 2;
+    indices.push(start, start + 1, start + 2, start + 2, start + 1, start + 3);
+  }
+  return setGeometry(positions, indices);
+}
+
+function moleParts(points) {
+  const dense = densify(points, 1.15);
+  const deckWest = offsetPolyline(dense, -0.4, [1, 0]);
+  const deckEast = offsetPolyline(dense, 0.4, [1, 0]);
+  const walkWest = offsetPolyline(dense, -0.08, [1, 0]);
+  const walkEast = offsetPolyline(dense, 0.08, [1, 0]);
+  const rockWest = offsetPolyline(dense, -0.96, [1, 0]);
+  const rockEast = offsetPolyline(dense, 0.96, [1, 0]);
+  const armor = [...walkLine(rockWest, 0.88), ...walkLine(rockEast, 0.88)].map((point, index) => ({
+    ...point,
+    y: 0.1,
+    sx: 0.82 + ((index % 3) * 0.16),
+    sy: 0.74 + ((index % 4) * 0.14),
+    sz: 0.86 + ((index % 2) * 0.18),
+  }));
+  return {
+    meshes: [
+      { geometry: seaBand(rockWest, deckWest, 0.04, 0.32), color: '#b7aa96' },
+      { geometry: seaBand(deckEast, rockEast, 0.32, 0.04), color: '#b7aa96' },
+      { geometry: seaBand(deckWest, deckEast, 0.4, 0.4), color: '#e4d3b4' },
+      { geometry: seaBand(walkWest, walkEast, 0.43, 0.43), color: '#f4ead4' },
+    ],
+    armor,
+    posts: walkLine(dense, 4.6),
+  };
+}
+
+function ringDistance(x, z, ring) {
+  let best = Infinity;
+  for (let index = 0; index < ring.length; index += 1) {
+    const [x1, z1] = ring[index];
+    const [x2, z2] = ring[(index + 1) % ring.length];
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const lengthSq = (dx * dx) + (dz * dz) || 1;
+    const t = Math.max(0, Math.min(1, (((x - x1) * dx) + ((z - z1) * dz)) / lengthSq));
+    best = Math.min(best, Math.hypot(x - (x1 + (dx * t)), z - (z1 + (dz * t))));
+  }
+  return best;
+}
+
+function qijinHeight(x, z) {
+  const dx = x - QIJIN_HILL[0];
+  const dz = z - QIJIN_HILL[1];
+  const hill = 4.6 * Math.exp(-((dx * dx) + (dz * dz)) / (2 * 7.4 * 7.4));
+  const inland = Math.min(1, ringDistance(x, z, QIJIN_SHORE) / 2.6);
+  return 0.07 + (inland * (0.28 + hill));
+}
+
+function buildQijinIsland() {
+  const xs = QIJIN_SHORE.map((point) => point[0]);
+  const zs = QIJIN_SHORE.map((point) => point[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minZ = Math.min(...zs);
+  const maxZ = Math.max(...zs);
+  const step = 1.05;
+  const cols = Math.ceil((maxX - minX) / step) + 1;
+  const rows = Math.ceil((maxZ - minZ) / step) + 1;
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const vertexAt = new Map();
+  const addVertex = (col, row, x, z) => {
+    const key = `${col},${row}`;
+    if (vertexAt.has(key)) return vertexAt.get(key);
+    const index = positions.length / 3;
+    const height = qijinHeight(x, z);
+    positions.push(x, height, z);
+    const shore = ringDistance(x, z, QIJIN_SHORE);
+    const grain = Math.abs(Math.sin((x * 0.37) + (z * 0.21)));
+    let color = [0.9, 0.78, 0.52];
+    if (shore > 1.8) color = grain > 0.62 ? [0.42, 0.58, 0.34] : [0.5, 0.66, 0.38];
+    if (height > 1.15) {
+      const rock = Math.min(1, (height - 1.15) / 2.4);
+      color = [
+        color[0] + ((0.58 - color[0]) * rock),
+        color[1] + ((0.5 - color[1]) * rock),
+        color[2] + ((0.38 - color[2]) * rock),
+      ];
+    }
+    colors.push(...color);
+    vertexAt.set(key, index);
+    return index;
+  };
+  for (let row = 0; row < rows - 1; row += 1) {
+    for (let col = 0; col < cols - 1; col += 1) {
+      const corners = [
+        [col, row],
+        [col + 1, row],
+        [col, row + 1],
+        [col + 1, row + 1],
+      ].map(([cx, cz]) => [cx, cz, minX + (cx * step), minZ + (cz * step)]);
+      const inside = corners.filter((corner) => pointInRing(corner[2], corner[3], QIJIN_SHORE)).length;
+      if (inside < 3) continue;
+      const ids = corners.map(([cx, cz, x, z]) => addVertex(cx, cz, x, z));
+      indices.push(ids[0], ids[2], ids[1], ids[1], ids[2], ids[3]);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+const QIJIN_HOUSES = [
+  [18.4, 168.2, 0.55, 0.42, '#f3e6cc'],
+  [21.2, 170.4, 0.7, 0.62, '#e7d3b0'],
+  [24.6, 167.2, 0.48, 0.36, '#f7efe0'],
+  [28.8, 172.6, 0.9, 0.5, '#c9856a'],
+  [33.4, 169.4, 0.62, 0.44, '#efe2c8'],
+  [37.6, 174.8, 0.8, 0.58, '#e4d2ae'],
+  [42.2, 178.6, 0.5, 0.34, '#f4ead8'],
+  [16.2, 174.2, 0.44, 0.7, '#d9c4a2'],
+];
+
+function SeaArmor({ points }) {
+  const ref = useRef(null);
+  const geometry = useMemo(() => tetrapodGeometry(), []);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    points.forEach((point, index) => {
+      dummy.position.set(point.x, point.y, point.z);
+      dummy.rotation.set((index % 3) * 0.16, point.ry, ((index % 5) - 2) * 0.1);
+      dummy.scale.set(point.sx, point.sy, point.sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [points]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  if (!points.length) return null;
+  return (
+    <instancedMesh ref={ref} args={[geometry, undefined, points.length]} frustumCulled={false} raycast={() => null}>
+      <meshStandardMaterial color="#c2bbb0" roughness={0.92} />
+    </instancedMesh>
+  );
+}
+
+function HarborLight({ x, z, body, glass, mast = false }) {
+  return (
+    <group position={[x, 0.4, z]} raycast={() => null}>
+      <mesh position={[0, 0.16, 0]} raycast={() => null}>
+        <boxGeometry args={[0.92, 0.32, 0.92]} />
+        <meshStandardMaterial color="#e7dcc8" roughness={1} />
+      </mesh>
+      <mesh position={[0, 1.08, 0]} raycast={() => null}>
+        <cylinderGeometry args={[0.24, 0.3, 1.5, 14]} />
+        <meshStandardMaterial color={body} emissive={body} emissiveIntensity={0.34} roughness={0.62} />
+      </mesh>
+      <mesh position={[0, 1.78, 0]} raycast={() => null}>
+        <cylinderGeometry args={[0.34, 0.34, 0.06, 14]} />
+        <meshStandardMaterial color="#efe6d4" roughness={1} />
+      </mesh>
+      <mesh position={[0, 1.96, 0]} raycast={() => null}>
+        <cylinderGeometry args={[0.2, 0.22, 0.3, 12]} />
+        <meshStandardMaterial color={glass} emissive={glass} emissiveIntensity={0.2} roughness={0.4} />
+      </mesh>
+      <mesh position={[0, 2.16, 0]} raycast={() => null}>
+        <sphereGeometry args={[0.16, 10, 8]} />
+        <meshStandardMaterial color={body} emissive={body} emissiveIntensity={0.2} roughness={0.7} />
+      </mesh>
+      {mast ? (
+        <mesh position={[0, 2.48, 0]} raycast={() => null}>
+          <boxGeometry args={[0.04, 0.46, 0.04]} />
+          <meshStandardMaterial color="#d9d0c2" roughness={1} />
+        </mesh>
+      ) : null}
+    </group>
+  );
+}
+
+function KaohsiungLight() {
+  const [x, z] = QIJIN_HILL;
+  const y = qijinHeight(x, z);
+  const house = [x + 1.15, z + 0.7];
+  const houseY = qijinHeight(house[0], house[1]);
+  return (
+    <group raycast={() => null}>
+      <group position={[x, y, z]} raycast={() => null}>
+        <mesh position={[0, 0.82, 0]} raycast={() => null}>
+          <cylinderGeometry args={[0.2, 0.28, 1.64, 8]} />
+          <meshStandardMaterial color="#f7f4ee" roughness={1} />
+        </mesh>
+        <mesh position={[0, 1.62, 0]} raycast={() => null}>
+          <cylinderGeometry args={[0.34, 0.34, 0.08, 8]} />
+          <meshStandardMaterial color="#2c3438" roughness={1} />
+        </mesh>
+        <mesh position={[0, 1.82, 0]} raycast={() => null}>
+          <cylinderGeometry args={[0.16, 0.18, 0.3, 8]} />
+          <meshStandardMaterial color="#d5e4ef" roughness={0.45} />
+        </mesh>
+        <mesh position={[0, 2.04, 0]} raycast={() => null}>
+          <sphereGeometry args={[0.15, 8, 6]} />
+          <meshStandardMaterial color="#2c3438" roughness={1} />
+        </mesh>
+      </group>
+      <group position={[house[0], houseY, house[1]]} raycast={() => null}>
+        <mesh position={[0, 0.22, 0]} raycast={() => null}>
+          <boxGeometry args={[0.72, 0.44, 0.52]} />
+          <meshStandardMaterial color="#f7f4ee" roughness={1} />
+        </mesh>
+        <mesh position={[0, 0.48, 0]} raycast={() => null}>
+          <boxGeometry args={[0.86, 0.1, 0.64]} />
+          <meshStandardMaterial color="#8d3a32" roughness={1} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+function CihouFort() {
+  const x = 29.4;
+  const z = 151.4;
+  const y = qijinHeight(x, z) - 0.08;
+  const yaw = Math.atan2(-57.6 - x, 93.2 - z);
+  return (
+    <group position={[x, y, z]} rotation={[0, yaw, 0]} raycast={() => null}>
+      <mesh position={[0, 0.1, 0]} raycast={() => null}>
+        <boxGeometry args={[2.8, 0.2, 2.05]} />
+        <meshStandardMaterial color="#c2b6a4" roughness={1} />
+      </mesh>
+      <mesh position={[-1.22, 0.48, 0.15]} raycast={() => null}>
+        <boxGeometry args={[0.32, 0.64, 1.75]} />
+        <meshStandardMaterial color="#a89884" roughness={1} />
+      </mesh>
+      <mesh position={[1.22, 0.48, 0.15]} raycast={() => null}>
+        <boxGeometry args={[0.32, 0.64, 1.75]} />
+        <meshStandardMaterial color="#a89884" roughness={1} />
+      </mesh>
+      <mesh position={[-0.62, 0.48, -0.82]} raycast={() => null}>
+        <boxGeometry args={[0.86, 0.64, 0.32]} />
+        <meshStandardMaterial color="#a89884" roughness={1} />
+      </mesh>
+      <mesh position={[0.62, 0.48, -0.82]} raycast={() => null}>
+        <boxGeometry args={[0.86, 0.64, 0.32]} />
+        <meshStandardMaterial color="#a89884" roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.66, -0.82]} raycast={() => null}>
+        <boxGeometry args={[0.46, 0.18, 0.32]} />
+        <meshStandardMaterial color="#8d6848" roughness={1} />
+      </mesh>
+      {[-0.62, 0.62].map((side) => (
+        <group key={side} position={[side, 0.28, 0.86]}>
+          <mesh position={[0, 0.1, 0.22]} rotation={[Math.PI / 2.35, 0, 0]} raycast={() => null}>
+            <cylinderGeometry args={[0.06, 0.07, 0.55, 8]} />
+            <meshStandardMaterial color="#3a342e" roughness={0.8} />
+          </mesh>
+          <mesh position={[0, 0.06, 0]} raycast={() => null}>
+            <boxGeometry args={[0.2, 0.12, 0.28]} />
+            <meshStandardMaterial color="#5c564e" roughness={1} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function beachSpot(along, out) {
+  const south = BEACH_WALL[0];
+  const north = BEACH_WALL[BEACH_WALL.length - 1];
+  const dx = north[0] - south[0];
+  const dz = north[1] - south[1];
+  const span = Math.hypot(dx, dz) || 1;
+  const seaward = [dz / span, -dx / span];
+  return [
+    south[0] + (dx * along) + (seaward[0] * out),
+    south[1] + (dz * along) + (seaward[1] * out),
+  ];
+}
+
+function GuardChair({ x, z }) {
+  const y = sampleGroundHeight(x, z);
+  return (
+    <group position={[x, y, z]} raycast={() => null}>
+      <mesh position={[0, 0.32, 0]} raycast={() => null}>
+        <boxGeometry args={[0.06, 0.64, 0.06]} />
+        <meshStandardMaterial color="#f7f4ee" roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.58, 0]} raycast={() => null}>
+        <boxGeometry args={[0.32, 0.05, 0.24]} />
+        <meshStandardMaterial color="#e07a2f" roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.74, -0.1]} raycast={() => null}>
+        <boxGeometry args={[0.32, 0.26, 0.04]} />
+        <meshStandardMaterial color="#f4f0e6" roughness={1} />
+      </mesh>
+    </group>
+  );
+}
+
+function BeachShade({ x, z, color }) {
+  const y = sampleGroundHeight(x, z);
+  return (
+    <group position={[x, y, z]} raycast={() => null}>
+      <mesh position={[0, 0.24, 0]} raycast={() => null}>
+        <cylinderGeometry args={[0.02, 0.025, 0.48, 6]} />
+        <meshStandardMaterial color="#f7f4ee" roughness={1} />
+      </mesh>
+      <mesh position={[0, 0.5, 0]} raycast={() => null}>
+        <coneGeometry args={[0.42, 0.16, 8]} />
+        <meshStandardMaterial color={color} roughness={1} />
+      </mesh>
+    </group>
+  );
+}
+
+function DuneTuft({ x, z, lean = 0 }) {
+  const y = sampleGroundHeight(x, z);
+  if (y < 0.06) return null;
+  return (
+    <group position={[x, y, z]} rotation={[0, lean, 0]} raycast={() => null}>
+      <mesh position={[-0.05, 0.1, 0]} rotation={[0.5, 0, -0.35]} raycast={() => null}>
+        <coneGeometry args={[0.045, 0.24, 5]} />
+        <meshStandardMaterial color="#9bb86a" roughness={1} />
+      </mesh>
+      <mesh position={[0.05, 0.09, 0.02]} rotation={[0.35, 0.4, 0.4]} raycast={() => null}>
+        <coneGeometry args={[0.04, 0.2, 5]} />
+        <meshStandardMaterial color="#c2b56a" roughness={1} />
+      </mesh>
+    </group>
+  );
+}
+
+function ShoreEdge() {
+  const scene = useMemo(() => ({
+    walk: wallBand(BEACH_WALL, 0.18, 0.72, 0.055, [1, 0]),
+    hem: wallBand(CAMPUS_RIM, -0.08, 0.18, 0.03, [-1, 0]),
+    tufts: walkLine(offsetPolyline(BEACH_WALL, 0.95, [-1, 0]), 1.35),
+    posts: walkLine(offsetPolyline(BEACH_WALL, 0.42, [1, 0]), 2.5),
+    rim: walkLine(CAMPUS_RIM, 1.7),
+  }), []);
+  return (
+    <group raycast={() => null}>
+      {scene.walk ? <MeshPaint geometry={scene.walk} color="#e4d2b4" cast={false} /> : null}
+      <Surface shape={polygonShape(CAMPUS_HEM)} color="#6fa34a" lift={0.025} />
+      {scene.hem ? <MeshPaint geometry={scene.hem} color="#d9c4a0" cast={false} /> : null}
+      {scene.tufts.map((tuft, index) => (
+        <DuneTuft key={`tuft-${tuft.x}`} x={tuft.x} z={tuft.z} lean={index * 0.7} />
+      ))}
+      {scene.posts.map((post) => {
+        const y = sampleGroundHeight(post.x, post.z);
+        if (y < 0.08) return null;
+        return (
+          <mesh key={`post-${post.x}`} position={[post.x, y + 0.16, post.z]} raycast={() => null}>
+            <boxGeometry args={[0.05, 0.32, 0.05]} />
+            <meshStandardMaterial color="#8d6848" roughness={1} />
+          </mesh>
+        );
+      })}
+      {scene.rim.map((point, index) => {
+        if (insideSports(point.x, point.z) || insideParking(point.x, point.z)) return null;
+        if (sampleGroundHeight(point.x, point.z) < 0.12) return null;
+        const y = sampleGroundHeight(point.x, point.z);
+        return (
+          <mesh key={`rim-${point.x}`} position={[point.x, y + 0.1, point.z]} raycast={() => null}>
+            <sphereGeometry args={[0.16, 6, 5]} />
+            <meshStandardMaterial color={index % 2 ? '#6e9844' : '#8aaa58'} roughness={1} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function SandDune({ x, z, sx, sz, h, yaw = 0 }) {
+  const y = sampleGroundHeight(x, z);
+  return (
+    <group position={[x, y, z]} rotation={[0, yaw, 0]} raycast={() => null}>
+      <mesh position={[0, h * 0.28, 0]} scale={[sx, h, sz]} raycast={() => null}>
+        <sphereGeometry args={[1, 8, 6]} />
+        <meshStandardMaterial color="#e4c48a" roughness={1} />
+      </mesh>
+      <mesh position={[sx * 0.28, h * 0.16, sz * 0.12]} scale={[sx * 0.5, h * 0.65, sz * 0.46]} raycast={() => null}>
+        <sphereGeometry args={[1, 7, 5]} />
+        <meshStandardMaterial color="#f3e0b4" roughness={1} />
+      </mesh>
+    </group>
+  );
+}
+
+function BeachTowel({ x, z, yaw, color }) {
+  const y = sampleGroundHeight(x, z);
+  return (
+    <mesh position={[x, y + 0.025, z]} rotation={[0, yaw, 0]} raycast={() => null}>
+      <boxGeometry args={[0.55, 0.02, 0.9]} />
+      <meshStandardMaterial color={color} roughness={1} />
+    </mesh>
+  );
+}
+
+function BeachVolley({ x, z, yaw }) {
+  const y = sampleGroundHeight(x, z);
+  return (
+    <group position={[x, y, z]} rotation={[0, yaw, 0]} raycast={() => null}>
+      {[-0.72, 0.72].map((side) => (
+        <mesh key={side} position={[side, 0.46, 0]} raycast={() => null}>
+          <cylinderGeometry args={[0.03, 0.035, 0.92, 6]} />
+          <meshStandardMaterial color="#f4f0e6" roughness={1} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.72, 0]} raycast={() => null}>
+        <boxGeometry args={[1.44, 0.32, 0.02]} />
+        <meshStandardMaterial color="#f7f4ee" roughness={1} transparent opacity={0.88} />
+      </mesh>
+      <mesh position={[0.28, 0.07, 0.4]} raycast={() => null}>
+        <sphereGeometry args={[0.09, 8, 6]} />
+        <meshStandardMaterial color="#e2c56a" roughness={1} />
+      </mesh>
+    </group>
+  );
+}
+
+function BeachBath() {
+  const buoys = useMemo(() => walkLine(offsetPolyline(SAND_EDGE, 2.1, [-1, 0]), 4.4), []);
+  const chairs = [0.12, 0.9].map((along) => beachSpot(along, 2.4));
+  const shades = [
+    [0.24, 4.6, '#f7f4ee'],
+    [0.76, 4.8, '#3d7eae'],
+  ].map(([along, out, color]) => [...beachSpot(along, out), color]);
+  const dunes = [
+    [0.14, 2.5, 1.6, 0.9, 0.2, 0.4],
+    [0.2, 5.8, 2.0, 1.1, 0.18, 0.9],
+    [0.33, 2.8, 1.5, 0.85, 0.18, 0.3],
+  ].map(([along, out, sx, sz, h, yaw]) => [...beachSpot(along, out), sx, sz, h, yaw]).concat([
+    [6.4, 48.2, 2.1, 1.15, 0.2, 0.6],
+    [2.4, 52.6, 1.7, 0.95, 0.18, 0.2],
+    [10.2, 44.6, 1.6, 0.9, 0.17, 0.8],
+    [8.6, 55.2, 1.9, 1.05, 0.19, 0.4],
+    [-6.2, 33.5, 1.5, 0.85, 0.16, 0.5],
+    [-7.4, 27.2, 1.35, 0.75, 0.15, 0.2],
+  ]);
+  const camps = [
+    [0.16, 3.8, '#e07a2f', '#3c6ea5', 0.5],
+    [0.3, 4.4, '#3d7eae', '#e2c56a', 1.1],
+  ].map(([along, out, canopy, towel, yaw]) => [...beachSpot(along, out), canopy, towel, yaw]).concat([
+    [7.4, 50.2, '#f7f4ee', '#c4564a', 0.7],
+  ]);
+  const volley = [...beachSpot(0.22, 5.0), 0.4];
+  const shower = beachSpot(0.18, -0.8);
+  const showerY = sampleGroundHeight(shower[0], shower[1]);
+  return (
+    <group raycast={() => null}>
+      {buoys.map((buoy, index) => (
+        <group key={`buoy-${buoy.x}-${buoy.z}`} position={[buoy.x, 0.02, buoy.z]}>
+          <mesh position={[0, 0.16, 0]} raycast={() => null}>
+            <cylinderGeometry args={[0.02, 0.02, 0.32, 6]} />
+            <meshStandardMaterial color="#d9d0c2" roughness={1} />
+          </mesh>
+          <mesh position={[0, 0.34, 0]} raycast={() => null}>
+            <sphereGeometry args={[0.09, 8, 6]} />
+            <meshStandardMaterial color={index % 2 ? '#f7f4ee' : '#e07a2f'} roughness={1} />
+          </mesh>
+        </group>
+      ))}
+      {chairs.map(([x, z]) => <GuardChair key={`guard-${x}`} x={x} z={z} />)}
+      {shades.map(([x, z, color]) => <BeachShade key={`shade-${x}`} x={x} z={z} color={color} />)}
+      {dunes.map(([x, z, sx, sz, h, yaw]) => (
+        <group key={`dune-${x}`} raycast={() => null}>
+          <SandDune x={x} z={z} sx={sx} sz={sz} h={h} yaw={yaw} />
+          <DuneTuft x={x + 0.25} z={z + 0.05} />
+          <DuneTuft x={x - 0.18} z={z + 0.22} lean={1.1} />
+        </group>
+      ))}
+      {camps.map(([x, z, canopy, towel, yaw]) => (
+        <group key={`camp-${x}`} raycast={() => null}>
+          <BeachShade x={x} z={z} color={canopy} />
+          <BeachTowel x={x + 0.55} z={z + 0.15} yaw={yaw} color={towel} />
+        </group>
+      ))}
+      <BeachVolley x={volley[0]} z={volley[1]} yaw={volley[2]} />
+      <group position={[shower[0], showerY, shower[1]]} raycast={() => null}>
+        {[-0.18, 0.18].map((side) => (
+          <mesh key={side} position={[side, 0.28, 0]} raycast={() => null}>
+            <boxGeometry args={[0.04, 0.56, 0.04]} />
+            <meshStandardMaterial color="#d9d0c2" roughness={1} />
+          </mesh>
+        ))}
+        <mesh position={[0, 0.56, 0]} raycast={() => null}>
+          <boxGeometry args={[0.42, 0.04, 0.08]} />
+          <meshStandardMaterial color="#d9d0c2" roughness={1} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+function BeachHallFront() {
+  const y = sampleGroundHeight(18.7, 50.2);
+  return (
+    <group position={[18.7, y, 50.2]} raycast={() => null}>
+      <mesh position={[0, 0.04, 0]} raycast={() => null}>
+        <boxGeometry args={[1.5, 0.06, 3.4]} />
+        <meshStandardMaterial color="#f4efe6" roughness={1} />
+      </mesh>
+      {[-1.4, 0, 1.4].map((z) => (
+        <mesh key={z} position={[-0.55, 0.28, z]} raycast={() => null}>
+          <boxGeometry args={[0.06, 0.42, 0.06]} />
+          <meshStandardMaterial color="#f7f4ee" roughness={1} />
+        </mesh>
+      ))}
+      <mesh position={[-0.55, 0.5, 0]} raycast={() => null}>
+        <boxGeometry args={[0.7, 0.05, 3.5]} />
+        <meshStandardMaterial color="#3d7eae" roughness={1} />
+      </mesh>
+    </group>
+  );
+}
+
+function CourtFence() {
+  const [x0, z0, x1, z1] = boxOf(TENNIS, -0.22);
+  const posts = [];
+  const step = 1.15;
+  for (let x = x0; x <= x1 - 0.2; x += step) {
+    posts.push([x, z0], [x, z1]);
+  }
+  for (let z = z0 + step; z <= z1 - step; z += step) {
+    posts.push([x0, z]);
+    if (Math.abs(z - ((z0 + z1) / 2)) > 0.7) posts.push([x1, z]);
+  }
+  posts.push([x1, z0], [x1, z1]);
+  return (
+    <group raycast={() => null}>
+      {posts.map(([x, z]) => {
+        const y = sampleGroundHeight(x, z);
+        return (
+          <group key={`fence-${x}-${z}`} position={[x, y, z]}>
+            <mesh position={[0, 0.22, 0]} raycast={() => null}>
+              <boxGeometry args={[0.04, 0.44, 0.04]} />
+              <meshStandardMaterial color="#6a726c" roughness={1} />
+            </mesh>
+            <mesh position={[0, 0.4, 0]} raycast={() => null}>
+              <boxGeometry args={[0.1, 0.025, 0.1]} />
+              <meshStandardMaterial color="#8a928c" roughness={1} />
+            </mesh>
+          </group>
+        );
+      })}
+      {[[(x0 + x1) / 2, z0, x1 - x0], [(x0 + x1) / 2, z1, x1 - x0]].map(([x, z, span]) => {
+        const y = sampleGroundHeight(x, z);
+        return (
+          <mesh key={`rail-${z}`} position={[x, y + 0.36, z]} raycast={() => null}>
+            <boxGeometry args={[span, 0.03, 0.03]} />
+            <meshStandardMaterial color="#8a928c" roughness={1} />
+          </mesh>
+        );
+      })}
+      {[[x0, (z0 + z1) / 2, z1 - z0]].map(([x, z, span]) => {
+        const y = sampleGroundHeight(x, z);
+        return (
+          <mesh key="rail-west" position={[x, y + 0.36, z]} raycast={() => null}>
+            <boxGeometry args={[0.03, 0.03, span]} />
+            <meshStandardMaterial color="#8a928c" roughness={1} />
+          </mesh>
+        );
+      })}
+      {[[x0, z0], [x1, z1]].map(([x, z]) => {
+        const y = sampleGroundHeight(x, z);
+        return (
+          <group key={`lamp-${x}-${z}`} position={[x, y, z]}>
+            <mesh position={[0, 0.55, 0]} raycast={() => null}>
+              <boxGeometry args={[0.05, 1.1, 0.05]} />
+              <meshStandardMaterial color="#5c564e" roughness={1} />
+            </mesh>
+            <mesh position={[0, 1.12, 0]} raycast={() => null}>
+              <boxGeometry args={[0.22, 0.06, 0.16]} />
+              <meshStandardMaterial color="#efe6d4" roughness={1} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function BarYard() {
+  const x = 21.6;
+  const z = 77.2;
+  const y = sampleGroundHeight(x, z);
+  const bars = [76.55, 76.95, 77.35, 77.75];
+  return (
+    <group position={[x, y, z]} raycast={() => null}>
+      <mesh position={[0, 0.03, 0]} raycast={() => null}>
+        <boxGeometry args={[2.2, 0.05, 1.7]} />
+        <meshStandardMaterial color="#d9d0c4" roughness={1} />
+      </mesh>
+      {bars.map((barZ) => (
+        <group key={barZ} position={[-0.15, 0, barZ - z]}>
+          {[-0.42, 0.42].map((side) => (
+            <mesh key={side} position={[side, 0.18, 0]} raycast={() => null}>
+              <boxGeometry args={[0.04, 0.32, 0.04]} />
+              <meshStandardMaterial color="#5c564e" roughness={1} />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.34, 0]} raycast={() => null}>
+            <boxGeometry args={[0.92, 0.035, 0.035]} />
+            <meshStandardMaterial color="#6a6258" roughness={0.7} />
+          </mesh>
+        </group>
+      ))}
+      <group position={[0.72, 0, 0.05]}>
+        {[-0.12, 0.12].map((side) => (
+          <mesh key={side} position={[0, 0.16, side]} raycast={() => null}>
+            <boxGeometry args={[0.7, 0.035, 0.035]} />
+            <meshStandardMaterial color="#6a6258" roughness={0.7} />
+          </mesh>
+        ))}
+        {[-0.28, 0.28].map((end) => (
+          [-0.12, 0.12].map((side) => (
+            <mesh key={`${end}-${side}`} position={[end, 0.08, side]} raycast={() => null}>
+              <boxGeometry args={[0.04, 0.16, 0.04]} />
+              <meshStandardMaterial color="#5c564e" roughness={1} />
+            </mesh>
+          ))
+        ))}
+      </group>
+    </group>
+  );
+}
+
+function HarborMouth() {
+  const scene = useMemo(() => {
+    const north = moleParts(NORTH_MOLE);
+    const south = moleParts(SOUTH_MOLE);
+    return {
+      meshes: [...north.meshes, ...south.meshes],
+      armor: [...north.armor, ...south.armor],
+      posts: north.posts,
+      island: buildQijinIsland(),
+    };
+  }, []);
+  useEffect(() => () => scene.island.dispose(), [scene.island]);
+  return (
+    <group raycast={() => null}>
+      <mesh geometry={scene.island} castShadow receiveShadow raycast={() => null}>
+        <meshStandardMaterial vertexColors roughness={1} metalness={0} />
+      </mesh>
+      {QIJIN_HOUSES.map(([x, z, width, depth, color]) => {
+        const y = qijinHeight(x, z);
+        return (
+          <mesh key={`${x}-${z}`} position={[x, y + 0.16, z]} raycast={() => null}>
+            <boxGeometry args={[width, 0.32, depth]} />
+            <meshStandardMaterial color={color} roughness={1} />
+          </mesh>
+        );
+      })}
+      <KaohsiungLight />
+      <CihouFort />
+      {scene.meshes.map((mesh, index) => (
+        <MeshPaint key={`mole-${index}`} geometry={mesh.geometry} color={mesh.color} />
+      ))}
+      <SeaArmor points={scene.armor} />
+      {scene.posts.map((post) => (
+        <group key={`lamp-${post.x}-${post.z}`} position={[post.x, 0.43, post.z]} raycast={() => null}>
+          <mesh position={[0, 0.22, 0]} raycast={() => null}>
+            <boxGeometry args={[0.05, 0.44, 0.05]} />
+            <meshStandardMaterial color="#6a6258" roughness={1} />
+          </mesh>
+          <mesh position={[0, 0.46, 0]} raycast={() => null}>
+            <boxGeometry args={[0.14, 0.05, 0.14]} />
+            <meshStandardMaterial color="#efe6d4" roughness={1} />
+          </mesh>
+        </group>
+      ))}
+      <HarborLight x={-57.6} z={93.2} body="#1f9a46" glass="#d9ffe4" mast />
+      <HarborLight x={-63.3} z={128.7} body="#d6453a" glass="#ffd4cc" />
+    </group>
+  );
+}
+
+function SandWord() {
+  const letters = useMemo(() => buildSandWord(), []);
+  return (
+    <group raycast={() => null}>
+      <MeshPaint geometry={letters.groove} color="#b89a68" cast={false} />
+      <MeshPaint geometry={letters.berm} color="#efe2c8" />
+    </group>
+  );
+}
+
 function SportsGround() {
   const scene = useMemo(() => {
     const center = centroid(TRACK_OUTER);
@@ -1411,6 +2480,8 @@ function SportsGround() {
     ].map((pool) => poolParts(pool.ring, pool.lanes));
     const dikeRocks = offsetPolyline(DIKE, 1.28, [0, 1]);
     const beachRocks = offsetPolyline(BEACH_WALL, 0.85, [-1, 0]);
+    const shoreLine = densify(SAND_EDGE, 1.3);
+    const shoreRocks = offsetPolyline(shoreLine, 0.4, [-1, 0]);
     const breakRockLines = BREAKWATERS.map((line) => offsetPolyline(line, 0.28, [0, 1]));
     const armor = [
       ...walkLine(offsetPolyline(DIKE, 1.62, [0, 1]), 0.72),
@@ -1431,12 +2502,15 @@ function SportsGround() {
         { geometry: fanFromPoints(edge, 0.085), color: '#63b84e' },
         { geometry: slopedBand(DIKE, 0.28, 1.18, 0.22, 0.05, [0, 1]), color: '#d7d0c4' },
         { geometry: wallBand(DIKE, 1.18, 1.48, 0.06, [0, 1]), color: '#8f877c' },
-        { geometry: wallBand(BEACH_WALL, 0.15, 0.62, 0.14, [-1, 0]), color: '#d7d0c4' },
-        { geometry: wallBand(BEACH_WALL, 0.62, 0.98, 0.1, [-1, 0]), color: '#8f877c' },
-        { geometry: wallBand(SAND_EDGE, -3.1, 0.2, 0.05, [-1, 0]), color: '#c4a56a' },
+        { geometry: wallBand(BEACH_WALL, 0.15, 0.62, 0.14, [-1, 0]), color: '#e6d2a4' },
+        { geometry: wallBand(BEACH_WALL, 0.62, 0.98, 0.1, [-1, 0]), color: '#a48b68' },
+        { geometry: sandBand(SAND_EDGE, -1.6, 0.05, 0.028, [-1, 0]), color: '#edd6a4', cast: false },
+        { geometry: sandBand(SAND_EDGE, 0.1, 2.35, 0.026, [1, 0]), color: '#e4c07a', cast: false },
+        { geometry: sandBand(SAND_EDGE, 2.3, 2.7, 0.032, [1, 0]), color: '#f8efd8', cast: false },
+        { geometry: wallBand(BEACH_WALL, 1.05, 1.85, 0.04, [1, 0]), color: '#f4e2bc', cast: false },
         { geometry: wallBand(GROYNE, -0.16, 0.16, 0.12, [0, 1]), color: '#cfc6b8' },
         ...BREAKWATERS.map((line) => ({ geometry: wallBand(line, -0.22, 0.22, 0.12, [0, 1]), color: '#8a8176' })),
-      ],
+      ].filter((mesh) => mesh.geometry),
       decks: [
         ...BASKETBALL.map((ring) => ({ shape: polygonShape(ring), color: '#2f74c2', lift: 0.08 })),
         ...VOLLEYBALL.map((ring) => ({ shape: polygonShape(ring), color: '#e4c56b', lift: 0.08 })),
@@ -1479,12 +2553,23 @@ function SportsGround() {
       bases: ball.bases,
       posts: ball.posts,
       crests: [
-        ...walkLine(offsetPolyline(DIKE, 0.48, [0, 1]), 0.46),
-        ...walkLine(offsetPolyline(BEACH_WALL, 0.2, [-1, 0]), 0.46),
-      ].map((point) => ({ ...point, sx: 1, sy: 1, sz: 1 })),
+        ...walkLine(offsetPolyline(DIKE, 0.48, [0, 1]), 0.46).map((point) => ({
+          ...point,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+        })),
+        ...walkLine(offsetPolyline(BEACH_WALL, 0.2, [-1, 0]), 0.42).map((point, index) => ({
+          ...point,
+          sx: 0.88 + ((index % 3) * 0.12),
+          sy: 0.5 + ((index % 5) * 0.16),
+          sz: 0.78 + ((index % 2) * 0.28),
+        })),
+      ],
       rocks: [
         ...rockScatter(dikeRocks, 0.48),
         ...rockScatter(beachRocks, 0.62),
+        ...shoreStones(shoreRocks, 0.85),
         ...breakRockLines.flatMap((line) => rockScatter(line, 0.4)),
       ],
       boulders: rockScatter(ROCKY_SHORE, 0.85).map((point, index) => ({
@@ -1500,7 +2585,7 @@ function SportsGround() {
   return (
     <group raycast={() => null}>
       {scene.meshes.map((mesh, index) => (
-        <MeshPaint key={`mesh-${index}`} geometry={mesh.geometry} color={mesh.color} />
+        <MeshPaint key={`mesh-${index}`} geometry={mesh.geometry} color={mesh.color} cast={mesh.cast !== false} />
       ))}
       {scene.decks.map((deck, index) => (
         <Surface key={`deck-${index}`} shape={deck.shape} color={deck.color} lift={deck.lift} />
@@ -1530,6 +2615,13 @@ function SportsGround() {
       <Scatter points={scene.rocks} color="#7a7268" size={ROCK_SIZE} />
       <Scatter points={scene.boulders} color="#655e56" size={BOULDER_SIZE} />
       <Tetrapods points={scene.tetrapods} />
+      <SandWord />
+      <ShoreEdge />
+      <BeachBath />
+      <BeachHallFront />
+      <CourtFence />
+      <BarYard />
+      <HarborMouth />
       <Bleachers x0={18.32} x1={20.32} z0={64.95} z1={67.1} tall="west" />
       <Bleachers x0={18.32} x1={20.32} z0={67.1} z1={69.35} tall="west" />
       <Bleachers x0={18.32} x1={20.32} z0={73.15} z1={75.7} tall="west" />

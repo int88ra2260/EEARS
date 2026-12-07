@@ -8,8 +8,14 @@ import { buildForm, buildFoundation } from './mapPracticeLandmarks';
 import MAP_PRACTICE_BUILDINGS from './mapPracticeBuildings';
 import MAP_PRACTICE_COVER from './mapPracticeCover';
 import { MAP_PRACTICE_PLANTS, MAP_PRACTICE_ROADS } from './mapPracticeDressing';
-import MAP_PRACTICE_TERRAIN, { sampleGroundHeight } from './mapPracticeTerrain';
-import SportsGround, { insideParking, insideScienceCourt, insideSports } from './mapPracticeSports';
+import MAP_PRACTICE_TERRAIN, { courtGroundHeight, sampleGroundHeight } from './mapPracticeTerrain';
+import SportsGround, {
+  DIKE,
+  SAND_EDGE,
+  insideParking,
+  insideScienceCourt,
+  insideSports,
+} from './mapPracticeSports';
 import { canUseWebGL, useMapStage } from './mapPracticeStage';
 import './MapPracticePage.css';
 
@@ -149,8 +155,8 @@ function beachColor(height, grain) {
     return mixColor([0.72, 0.62, 0.42], [0.93, 0.9, 0.82], 0.42 + grain * 0.18);
   }
   const wet = Math.max(0, Math.min(1, (0.46 - height) / 0.36));
-  const color = mixColor([0.9, 0.76, 0.48], [0.52, 0.42, 0.28], wet);
-  return mixColor(color, [0.78, 0.66, 0.4], (grain - 0.5) * 0.22);
+  const color = mixColor([0.95, 0.78, 0.42], [0.58, 0.44, 0.26], wet);
+  return mixColor(color, [0.86, 0.68, 0.34], (grain - 0.5) * 0.22);
 }
 
 function shadeLand(color, height, shade, grain) {
@@ -195,17 +201,76 @@ function foundationDrop(building, high) {
   return Math.max(0, high - low);
 }
 
+function lineValue(line, at, atIndex) {
+  const other = atIndex === 0 ? 1 : 0;
+  for (let index = 0; index < line.length - 1; index += 1) {
+    const start = line[index];
+    const end = line[index + 1];
+    const from = start[atIndex];
+    const to = end[atIndex];
+    const low = Math.min(from, to);
+    const high = Math.max(from, to);
+    if (at < low || at > high || from === to) continue;
+    const t = (at - from) / (to - from);
+    return start[other] + ((end[other] - start[other]) * t);
+  }
+  return null;
+}
+
+function shoreBarrier(x, z) {
+  if (z >= 8 && z <= 68) {
+    const shoreX = lineValue(SAND_EDGE, z, 1);
+    if (shoreX != null && x >= shoreX - 3) return true;
+  }
+  const dikeZ = lineValue(DIKE, x, 0);
+  if (dikeZ != null && z <= dikeZ + 4) return true;
+  if (insideSports(x, z)) return true;
+  return coverKind(x, z) === 'beach';
+}
+
+function seaNoiseMask() {
+  const {
+    cols, rows, originX, originZ, stepX, stepZ, heights,
+  } = MAP_PRACTICE_TERRAIN;
+  const mask = new Uint8Array(cols * rows);
+  for (let row = 0; row < rows; row += 1) {
+    const z = originZ + row * stepZ;
+    for (let col = 0; col < cols; col += 1) {
+      const x = originX + col * stepX;
+      const index = row * cols + col;
+      const height = heights[index];
+      if (shoreBarrier(x, z) || height >= 6) break;
+      // 堤防以南是蓮海路和中山大學牌樓，山丘不到 6，不能一路掃到內陸。
+      if (z >= 84 && z <= 142 && height >= 0.15) break;
+      if (height >= 0.02) mask[index] = 1;
+    }
+  }
+  return mask;
+}
+
+const SEA_NOISE = seaNoiseMask();
+
 function terrainVertex(col, row) {
   const { cols, originX, originZ, stepX, stepZ, heights } = MAP_PRACTICE_TERRAIN;
   const x = originX + col * stepX;
   const z = originZ + row * stepZ;
-  const height = heights[row * cols + col];
+  const raw = heights[row * cols + col];
   const kind = coverKind(x, z);
+  if (SEA_NOISE[row * cols + col]) {
+    return {
+      x,
+      y: -0.45,
+      z,
+      color: [0.2, 0.45, 0.58],
+    };
+  }
+  const height = courtGroundHeight(x, z, raw);
+  const filled = height > raw + 0.04;
   const grain = terrainGrain(x, z);
   let color;
-  if (kind === 'beach' || (!kind && height >= 0.02 && height < 0.5)) {
+  if (!filled && (kind === 'beach' || (!kind && height >= 0.02 && height < 0.5))) {
     color = beachColor(height, grain);
-  } else if (kind === 'water' || height < 0.02) {
+  } else if (!filled && (kind === 'water' || height < 0.02)) {
     color = [0.34, 0.64, 0.76];
   } else {
     color = shadeLand(landAlbedo(x, z, height, kind, grain), height, slopeAt(col, row), grain);
@@ -288,17 +353,28 @@ function seaPaint(x, z) {
     : distance < 0.5
       ? mixColor(shallow, shelf, distance / 0.5)
       : mixColor(shelf, deep, (distance - 0.5) / 0.5);
-  color = mixColor(color, [0.32, 0.74, 0.78], Math.max(0, swell - 0.42) * 0.7);
-  color = mixColor(color, [0.03, 0.16, 0.32], Math.max(0, 0.4 - ripple) * 0.55);
+  color = mixColor(color, [0.32, 0.74, 0.78], Math.max(0, swell - 0.42) * 0.16);
+  color = mixColor(color, [0.03, 0.16, 0.32], Math.max(0, 0.4 - ripple) * 0.35);
   if (!pond && distance < 0.36) {
-    const lace = grain > 0.34 ? 0.62 + grain * 0.3 : grain * 0.22;
-    color = mixColor(color, [0.92, 0.96, 0.94], lace * (1 - distance / 0.36));
-  } else if (!pond && distance > 0.32 && distance < 0.82 && swell > 0.66 && grain > 0.84) {
-    color = mixColor(color, [0.88, 0.95, 0.96], 0.7);
+    const lace = grain > 0.34 ? 0.45 + grain * 0.2 : grain * 0.12;
+    color = mixColor(color, [0.9, 0.84, 0.7], lace * (1 - distance / 0.36) * 0.55);
   }
   const offshore = Math.max(0, Math.min(1, (distance - 0.4) / 0.6));
   const recede = pond ? 0 : Math.min(1, farAmount(x, z) * (0.4 + (offshore * 0.6)));
-  if (recede > 0) color = mixColor(color, [0.58, 0.72, 0.78], recede);
+  if (recede > 0) color = mixColor(color, [0.42, 0.55, 0.64], recede);
+  if (!pond && sampleGroundHeight(x, z) < 0.18) {
+    const sunZ = CAMPUS_FOCUS[1] + 4;
+    const dz = Math.abs(z - sunZ);
+    const halfWidth = 6.5 + Math.max(0, x + 20) * 0.32;
+    const band = Math.max(0, 1 - dz / halfWidth);
+    const shaped = band * band;
+    if (shaped > 0.04) {
+      const glitter = 0.7 + swell * 0.3;
+      color = mixColor(color, [1, 0.5, 0.08], Math.min(1, shaped * 1.05));
+      const core = Math.max(0, 1 - dz / (halfWidth * 0.48));
+      color = mixColor(color, [1, 0.84, 0.3], Math.min(1, core * glitter));
+    }
+  }
   const shore = distance < 0.18 ? 0.35 : 1;
   const height = Math.min(
     0.04,
@@ -312,8 +388,8 @@ function Sea() {
     const { originX, originZ, cols, rows, stepX, stepZ } = MAP_PRACTICE_TERRAIN;
     const width = (cols - 1) * stepX;
     const depth = (rows - 1) * stepZ;
-    const seaCols = 72;
-    const seaRows = 72;
+    const seaCols = 108;
+    const seaRows = 108;
     const positions = [];
     const colors = [];
     const indices = [];
@@ -344,10 +420,9 @@ function Sea() {
 
   return (
     <mesh geometry={geometry} raycast={() => null}>
-      <meshStandardMaterial
+      <meshBasicMaterial
         vertexColors
-        roughness={0.55}
-        metalness={0.02}
+        toneMapped={false}
         side={THREE.DoubleSide}
       />
     </mesh>
@@ -357,16 +432,32 @@ function Sea() {
 function DaySky() {
   const material = useMemo(() => {
     const canvas = document.createElement('canvas');
-    canvas.width = 4;
+    canvas.width = 512;
     canvas.height = 256;
     const context = canvas.getContext('2d');
-    const gradient = context.createLinearGradient(0, 0, 0, 256);
-    gradient.addColorStop(0, '#8ec8f2');
-    gradient.addColorStop(0.38, '#d4eefb');
-    gradient.addColorStop(0.72, '#f7f3e8');
-    gradient.addColorStop(1, '#f6e4c4');
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, 4, 256);
+    const sky = context.createLinearGradient(0, 0, 0, 256);
+    sky.addColorStop(0, '#7eb6dc');
+    sky.addColorStop(0.16, '#f2b48c');
+    sky.addColorStop(0.26, '#ff7428');
+    sky.addColorStop(0.34, '#ff5418');
+    sky.addColorStop(0.42, '#ff6a22');
+    sky.addColorStop(0.48, '#ff9a34');
+    sky.addColorStop(0.52, '#ffe08a');
+    sky.addColorStop(0.58, '#ff7a28');
+    sky.addColorStop(0.66, '#e85a20');
+    sky.addColorStop(1, '#c94416');
+    context.fillStyle = sky;
+    context.fillRect(0, 0, 512, 256);
+    const paintWesternGlow = (centerX) => {
+      const glow = context.createRadialGradient(centerX, 102, 4, centerX, 102, 72);
+      glow.addColorStop(0, 'rgba(255, 236, 186, 0.88)');
+      glow.addColorStop(0.32, 'rgba(255, 168, 52, 0.46)');
+      glow.addColorStop(1, 'rgba(255, 110, 28, 0)');
+      context.fillStyle = glow;
+      context.fillRect(0, 0, 512, 256);
+    };
+    paintWesternGlow(0);
+    paintWesternGlow(512);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.magFilter = THREE.LinearFilter;
@@ -375,6 +466,7 @@ function DaySky() {
       map: texture,
       side: THREE.BackSide,
       depthWrite: false,
+      toneMapped: false,
     });
     next.userData.texture = texture;
     return next;
@@ -389,6 +481,39 @@ function DaySky() {
     <mesh frustumCulled={false} material={material}>
       <sphereGeometry args={[900, 48, 32]} />
     </mesh>
+  );
+}
+
+function SettingSun() {
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const context = canvas.getContext('2d');
+    const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gradient.addColorStop(0, 'rgba(255, 252, 236, 1)');
+    gradient.addColorStop(0.16, 'rgba(255, 230, 150, 1)');
+    gradient.addColorStop(0.34, 'rgba(255, 186, 70, 0.28)');
+    gradient.addColorStop(0.52, 'rgba(255, 160, 48, 0)');
+    gradient.addColorStop(1, 'rgba(255, 160, 48, 0)');
+    context.clearRect(0, 0, 128, 128);
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 128, 128);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return map;
+  }, []);
+
+  useEffect(() => () => texture.dispose(), [texture]);
+
+  return (
+    <sprite
+      position={[MAP_PRACTICE_TERRAIN.originX + 42, 6.8, CAMPUS_FOCUS[1] + 4]}
+      scale={[14, 14, 1]}
+      raycast={() => null}
+    >
+      <spriteMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
+    </sprite>
   );
 }
 
@@ -487,30 +612,34 @@ const CAMPUS_FUNCTIONS = [
     place: '天上的雲',
     summary: '看出席與學習紀錄。',
     href: '/student/progress',
-    position: [24, 8],
-    altitude: 7.4,
+    position: [18, -50],
+    altitude: 19,
   },
 ];
 
 const SKY_CLOUDS = [
-  { position: [14, 2], altitude: 8.1, scale: 1.05 },
+  { position: [8, -44], altitude: 18.5, scale: 1.6 },
   { position: [56, 16], altitude: 7.5, scale: 0.82 },
 ];
 
 function CloudShape({ scale = 1 }) {
   return (
     <group scale={scale}>
-      <mesh castShadow>
-        <sphereGeometry args={[0.46, 8, 6]} />
-        <meshStandardMaterial color="#f7fbff" roughness={1} />
+      <mesh position={[0, 0.08, 0.05]} castShadow>
+        <sphereGeometry args={[0.42, 8, 6]} />
+        <meshStandardMaterial color="#ffffff" roughness={1} />
       </mesh>
-      <mesh position={[0.4, -0.08, 0.04]} castShadow>
-        <sphereGeometry args={[0.32, 8, 6]} />
-        <meshStandardMaterial color="#f7fbff" roughness={1} />
+      <mesh position={[0.42, 0, 0.06]} castShadow>
+        <sphereGeometry args={[0.3, 8, 6]} />
+        <meshStandardMaterial color="#f3f7fb" roughness={1} />
       </mesh>
-      <mesh position={[-0.36, -0.06, 0.02]} castShadow>
-        <sphereGeometry args={[0.28, 8, 6]} />
-        <meshStandardMaterial color="#f4f8fc" roughness={1} />
+      <mesh position={[-0.36, 0.01, 0.04]} castShadow>
+        <sphereGeometry args={[0.26, 8, 6]} />
+        <meshStandardMaterial color="#d7e2ec" roughness={1} />
+      </mesh>
+      <mesh position={[0.04, -0.14, 0.02]} castShadow>
+        <sphereGeometry args={[0.24, 8, 5]} />
+        <meshStandardMaterial color="#8ea4b8" roughness={1} />
       </mesh>
     </group>
   );
@@ -1175,6 +1304,36 @@ function sceneDressing() {
     }
   }
 
+  const inLawnPocket = (x, z) => x > 6 && x < 42 && z > 9 && z < 28;
+  const clearOfSign = (x, z) => !CAMPUS_FUNCTIONS.some((spot) => (
+    Math.hypot(x - spot.position[0], z - spot.position[1]) < 1.35
+  ));
+  MAP_PRACTICE_ROADS.forEach((road) => {
+    if (road.kind !== 'foot' || road.width < 0.18) return;
+    walkRoad(road, 3.2, (x, z, dx, dz) => {
+      if (!inLawnPocket(x, z)) return;
+      const side = terrainGrain(x + 1, z) > 0.5 ? 1 : -1;
+      const offset = (road.width / 2) + 0.85;
+      const px = x + (-dz * offset * side);
+      const pz = z + (dx * offset * side);
+      if (!inLawnPocket(px, pz) || !onCampusGround(px, pz, 3.2) || hitsRoad(driveCells, px, pz, 0.1) || !clearOfSign(px, pz) || insideSports(px, pz)) return;
+      const tint = terrainGrain(px, pz);
+      bushes.push([px, pz, Math.atan2(dx, dz), tint, tint > 0.5 ? 1.4 : 1.1]);
+    });
+  });
+  for (let x = 7; x <= 41; x += 1.7) {
+    for (let z = 10; z <= 27; z += 1.7) {
+      const jx = x + ((terrainGrain(x, z) - 0.5) * 0.35);
+      const jz = z + ((terrainGrain(z, x + 2) - 0.5) * 0.35);
+      if (!onCampusGround(jx, jz, 3.2) || hitsRoad(roadCells, jx, jz, 0.2) || !clearOfSign(jx, jz) || insideSports(jx, jz) || insideParking(jx, jz) || insideScienceCourt(jx, jz)) continue;
+      const pocket = hitsRoad(roadCells, jx, jz, 1.9);
+      const cell = terrainGrain(x * 0.31, z * 0.27);
+      if (!pocket && cell < 0.62) continue;
+      const tint = terrainGrain(jx + 3, jz);
+      bushes.push([jx, jz, tint * Math.PI, tint, pocket ? 1.35 : 1.05]);
+    }
+  }
+
   return { lamps, benches, bins, bikes, bushes, flowers, parked };
 }
 
@@ -1661,8 +1820,9 @@ function Daylight({ lean = false }) {
     <>
       <directionalLight
         ref={light}
-        position={[CAMPUS_FOCUS[0] - 28, 72, CAMPUS_FOCUS[1] - 16]}
-        intensity={1.4}
+        color="#fff1d4"
+        position={[CAMPUS_FOCUS[0] - 78, 16, CAMPUS_FOCUS[1] + 4]}
+        intensity={1.32}
         castShadow={!lean}
       />
       <object3D ref={target} position={[CAMPUS_FOCUS[0], 1, CAMPUS_FOCUS[1]]} />
@@ -1698,10 +1858,11 @@ function PracticeScene({
 }) {
   return (
     <>
-      <color attach="background" args={['#d4eefb']} />
-      <hemisphereLight args={['#f5fbff', '#e7d8c0', 0.82]} />
+      <color attach="background" args={['#f4a15a']} />
+      <hemisphereLight args={['#ffe0c2', '#e4c09a', 0.88]} />
       <Daylight lean={lean} />
       <DaySky />
+      <SettingSun />
       <Sea />
       <Terrain />
       <Roads />
