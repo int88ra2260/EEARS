@@ -1731,14 +1731,14 @@ function buildSandWord() {
   };
 }
 
-const NORTH_MOLE = [
+export const NORTH_MOLE = [
   [-13.02, 71.78],
   [-22.6, 76.4],
   [-40.4, 85.2],
   [-57.6, 93.2],
 ];
 
-const SOUTH_MOLE = [
+export const SOUTH_MOLE = [
   [-63.3, 128.7],
   [-50.4, 136.8],
   [-37.6, 145.4],
@@ -2484,9 +2484,9 @@ function SportsGround() {
     const shoreRocks = offsetPolyline(shoreLine, 0.4, [-1, 0]);
     const breakRockLines = BREAKWATERS.map((line) => offsetPolyline(line, 0.28, [0, 1]));
     const armor = [
-      ...walkLine(offsetPolyline(DIKE, 1.62, [0, 1]), 0.72),
-      ...walkLine(offsetPolyline(GROYNE, 0.34, [0, 1]), 0.48),
-      ...BREAKWATERS.flatMap((line) => walkLine(offsetPolyline(line, 0.46, [0, 1]), 0.55)),
+      ...walkLine(offsetPolyline(DIKE, 1.62, [0, 1]), 0.36),
+      ...walkLine(offsetPolyline(GROYNE, 0.34, [0, 1]), 0.28),
+      ...BREAKWATERS.flatMap((line) => walkLine(offsetPolyline(line, 0.46, [0, 1]), 0.3)),
     ].map((point, index) => ({
       ...point,
       sx: 0.85 + ((index % 3) * 0.18),
@@ -2504,12 +2504,13 @@ function SportsGround() {
         { geometry: wallBand(DIKE, 1.18, 1.48, 0.06, [0, 1]), color: '#8f877c' },
         { geometry: wallBand(BEACH_WALL, 0.15, 0.62, 0.14, [-1, 0]), color: '#e6d2a4' },
         { geometry: wallBand(BEACH_WALL, 0.62, 0.98, 0.1, [-1, 0]), color: '#a48b68' },
-        { geometry: sandBand(SAND_EDGE, -1.6, 0.05, 0.028, [-1, 0]), color: '#edd6a4', cast: false },
+        { geometry: sandBand(SAND_EDGE, -3.1, -1.45, 0.018, [-1, 0]), color: '#8fbfc4', cast: false },
+        { geometry: sandBand(SAND_EDGE, -1.55, 0.05, 0.024, [-1, 0]), color: '#c6b08a', cast: false },
         { geometry: sandBand(SAND_EDGE, 0.1, 2.35, 0.026, [1, 0]), color: '#e4c07a', cast: false },
         { geometry: sandBand(SAND_EDGE, 2.3, 2.7, 0.032, [1, 0]), color: '#f8efd8', cast: false },
         { geometry: wallBand(BEACH_WALL, 1.05, 1.85, 0.04, [1, 0]), color: '#f4e2bc', cast: false },
-        { geometry: wallBand(GROYNE, -0.16, 0.16, 0.12, [0, 1]), color: '#cfc6b8' },
-        ...BREAKWATERS.map((line) => ({ geometry: wallBand(line, -0.22, 0.22, 0.12, [0, 1]), color: '#8a8176' })),
+        { geometry: wallBand(GROYNE, -0.34, 0.34, 0.2, [0, 1]), color: '#cfc6b8' },
+        ...BREAKWATERS.map((line) => ({ geometry: wallBand(line, -0.46, 0.46, 0.22, [0, 1]), color: '#8a8176' })),
       ].filter((mesh) => mesh.geometry),
       decks: [
         ...BASKETBALL.map((ring) => ({ shape: polygonShape(ring), color: '#2f74c2', lift: 0.08 })),

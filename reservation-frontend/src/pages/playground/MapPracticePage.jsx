@@ -11,7 +11,9 @@ import { MAP_PRACTICE_PLANTS, MAP_PRACTICE_ROADS } from './mapPracticeDressing';
 import MAP_PRACTICE_TERRAIN, { courtGroundHeight, sampleGroundHeight } from './mapPracticeTerrain';
 import SportsGround, {
   DIKE,
+  NORTH_MOLE,
   SAND_EDGE,
+  SOUTH_MOLE,
   insideParking,
   insideScienceCourt,
   insideSports,
@@ -217,6 +219,15 @@ function lineValue(line, at, atIndex) {
   return null;
 }
 
+const HARBOR_MOLES = [...NORTH_MOLE, ...SOUTH_MOLE];
+
+function seawardOfMoles(x, z) {
+  const wallX = lineValue(HARBOR_MOLES, z, 1);
+  if (wallX == null) return false;
+  // 堤身留在原高程，只沉堤外的水面。
+  return x < wallX - 1.6;
+}
+
 function shoreBarrier(x, z) {
   if (z >= 8 && z <= 68) {
     const shoreX = lineValue(SAND_EDGE, z, 1);
@@ -256,7 +267,7 @@ function terrainVertex(col, row) {
   const z = originZ + row * stepZ;
   const raw = heights[row * cols + col];
   const kind = coverKind(x, z);
-  if (SEA_NOISE[row * cols + col]) {
+  if (SEA_NOISE[row * cols + col] || (raw < 0.15 && seawardOfMoles(x, z))) {
     return {
       x,
       y: -0.45,
@@ -341,9 +352,9 @@ function seaDistance(x, z) {
 function seaPaint(x, z) {
   const distance = seaDistance(x, z);
   const grain = terrainGrain(x * 0.37, z * 0.37);
-  const patch = terrainGrain(Math.floor(x / 14), Math.floor(z / 14));
-  const swell = 0.5 + 0.5 * Math.sin(x * 0.28 + z * 0.14);
-  const ripple = 0.5 + 0.5 * Math.sin(x * 1.15 - z * 0.74);
+  const patch = terrainGrain(x * 0.07, z * 0.07);
+  const swell = 0.5 + 0.5 * Math.sin(x * 0.16 + z * 0.09);
+  const ripple = 0.5 + 0.5 * Math.sin(x * 0.22 - z * 0.15);
   const pond = coverKind(x, z) === 'water';
   const deep = mixColor([0.04, 0.2, 0.38], [0.07, 0.3, 0.48], patch);
   const shelf = [0.1, 0.42, 0.58];
@@ -353,33 +364,36 @@ function seaPaint(x, z) {
     : distance < 0.5
       ? mixColor(shallow, shelf, distance / 0.5)
       : mixColor(shelf, deep, (distance - 0.5) / 0.5);
-  color = mixColor(color, [0.32, 0.74, 0.78], Math.max(0, swell - 0.42) * 0.16);
-  color = mixColor(color, [0.03, 0.16, 0.32], Math.max(0, 0.4 - ripple) * 0.35);
-  if (!pond && distance < 0.36) {
-    const lace = grain > 0.34 ? 0.45 + grain * 0.2 : grain * 0.12;
-    color = mixColor(color, [0.9, 0.84, 0.7], lace * (1 - distance / 0.36) * 0.55);
+  color = mixColor(color, [0.32, 0.74, 0.78], Math.max(0, swell - 0.62) * 0.1);
+  color = mixColor(color, [0.05, 0.22, 0.4], Math.max(0, 0.62 - ripple) * 0.08);
+  if (!pond && distance < 0.14 && grain > 0.82) {
+    color = mixColor(color, [0.74, 0.9, 0.9], (1 - distance / 0.14) * 0.42);
   }
-  const offshore = Math.max(0, Math.min(1, (distance - 0.4) / 0.6));
-  const recede = pond ? 0 : Math.min(1, farAmount(x, z) * (0.4 + (offshore * 0.6)));
-  if (recede > 0) color = mixColor(color, [0.42, 0.55, 0.64], recede);
-  if (!pond && sampleGroundHeight(x, z) < 0.18) {
+  // 遠處只沿連續距離淡成霧藍。階梯式離岸距離會把海面切成灰塊。
+  const recede = pond ? 0 : farAmount(x, z) * 0.18;
+  if (recede > 0) color = mixColor(color, [0.55, 0.72, 0.8], recede);
+  if (!pond && sampleGroundHeight(x, z) < 0.16) {
+    const sunX = MAP_PRACTICE_TERRAIN.originX + 42;
     const sunZ = CAMPUS_FOCUS[1] + 4;
-    const dz = Math.abs(z - sunZ);
-    const halfWidth = 6.5 + Math.max(0, x + 20) * 0.32;
-    const band = Math.max(0, 1 - dz / halfWidth);
-    const shaped = band * band;
-    if (shaped > 0.04) {
-      const glitter = 0.7 + swell * 0.3;
-      color = mixColor(color, [1, 0.5, 0.08], Math.min(1, shaped * 1.05));
-      const core = Math.max(0, 1 - dz / (halfWidth * 0.48));
-      color = mixColor(color, [1, 0.84, 0.3], Math.min(1, core * glitter));
+    const along = x - sunX;
+    if (along > 8) {
+      const travel = Math.min(1, (along - 8) / 160);
+      const halfWidth = 4 + (travel * travel * 12);
+      const across = (z - sunZ) / halfWidth;
+      const edge = Math.exp(-across * across * 1.6);
+      const bead = 0.5 + 0.5 * Math.sin(along * 0.105);
+      const glint = 0.62 + (0.38 * bead * bead);
+      const shoreFade = distance < 0.04 ? 0 : Math.min(1, Math.max(0, (2 - x) / 28));
+      const strength = edge * glint * shoreFade;
+      if (strength > 0.04) {
+        color = mixColor(color, [1, 0.62, 0.16], Math.min(0.66, strength * 0.8));
+        color = mixColor(color, [1, 0.96, 0.72], Math.min(0.86, strength * strength * 1.05));
+      }
     }
   }
   const shore = distance < 0.18 ? 0.35 : 1;
-  const height = Math.min(
-    0.04,
-    (0.02 + (swell - 0.5) * 0.036 * shore + (ripple - 0.5) * 0.014 * shore) * (1 - recede * 0.8),
-  );
+  const wave = (swell - 0.5) * 0.012 * shore + (ripple - 0.5) * 0.005 * shore;
+  const height = Math.min(0.04, Math.max(0.016, 0.024 + wave));
   return { color, height };
 }
 
@@ -388,8 +402,8 @@ function Sea() {
     const { originX, originZ, cols, rows, stepX, stepZ } = MAP_PRACTICE_TERRAIN;
     const width = (cols - 1) * stepX;
     const depth = (rows - 1) * stepZ;
-    const seaCols = 108;
-    const seaRows = 108;
+    const seaCols = 210;
+    const seaRows = 210;
     const positions = [];
     const colors = [];
     const indices = [];
@@ -517,7 +531,7 @@ function SettingSun() {
   );
 }
 
-function usePointerTarget(onSelect, id) {
+function usePointerTarget(onSelect, id, onLight) {
   const [hovered, setHovered] = useState(false);
 
   useEffect(() => () => {
@@ -533,56 +547,65 @@ function usePointerTarget(onSelect, id) {
       event.stopPropagation();
       setHovered(true);
       document.body.style.cursor = 'pointer';
+      onLight?.(id);
     },
     onPointerOut: () => {
       setHovered(false);
       document.body.style.cursor = '';
+      onLight?.(null);
     },
   };
 
   return [hovered, pointerProps];
 }
 
-function FunctionPin({ name, current = false, onSelect }) {
-  const className = current ? 'map-practice__pin map-practice__pin--current' : 'map-practice__pin';
-  if (!onSelect) return <span className={className}>{name}</span>;
-  return (
-    <button type="button" className={`${className} map-practice__pin--hit`} onClick={onSelect}>
-      {name}
-    </button>
-  );
+// 開場畫面由左到右。名稱不放在樓上，只留這個短編號。
+const KEY_ORDER = [
+  'courses',
+  'learning',
+  'my-reservations-board',
+  'record-cloud',
+  'survey-board',
+  'about',
+  'osm-204056231',
+];
+
+const MARK_NUDGE = {
+  courses: -30,
+  learning: 30,
+};
+
+function functionMark(id) {
+  const index = KEY_ORDER.indexOf(id);
+  if (index < 0) return '';
+  return String(index + 1).padStart(2, '0');
 }
 
-const PIN_LEAN = {
-  'osm-204056231': -0.2,
-  about: -1.35,
-  courses: 2.6,
-  learning: 0.85,
-  'survey-board': 0.55,
-  'my-reservations-board': 1.05,
-  'record-cloud': -0.45,
-};
-const PIN_RAISE = {
-  'osm-204056231': 0.72,
-  about: 1.05,
-  courses: 1.45,
-  learning: 0.62,
-};
-
-function PinStem({ height, lean = 0 }) {
-  const length = Math.hypot(lean, height);
-  const tilt = Math.atan2(lean, height);
+function FunctionMark({ id, name, selected, lit, onSelect, onLight }) {
+  const mark = functionMark(id);
+  const hot = selected || lit;
+  const nudge = MARK_NUDGE[id] || 0;
   return (
-    <group raycast={() => null}>
-      <mesh position={[lean / 2, height / 2, 0]} rotation={[0, 0, -tilt]} raycast={() => null}>
-        <cylinderGeometry args={[0.055, 0.055, length, 6]} />
-        <meshBasicMaterial color="#1c2c40" />
-      </mesh>
-      <mesh position={[0, 0.05, 0]} raycast={() => null}>
-        <sphereGeometry args={[0.11, 10, 8]} />
-        <meshBasicMaterial color="#1c2c40" />
-      </mesh>
-    </group>
+    <Html
+      center
+      zIndexRange={hot ? [40, 0] : [24, 0]}
+      style={{ pointerEvents: 'none' }}
+    >
+      <button
+        type="button"
+        className={hot ? 'map-practice__mark map-practice__mark--lit' : 'map-practice__mark'}
+        style={{ '--nudge': `${nudge}px` }}
+        aria-pressed={selected}
+        aria-label={`${mark} ${name}`}
+        onClick={() => onSelect(id)}
+        onPointerEnter={() => onLight?.(id)}
+        onPointerLeave={() => onLight?.(null)}
+      >
+        <span className="map-practice__mark-num">{mark}</span>
+        <span className="map-practice__mark-stem" />
+        <span className="map-practice__mark-dot" />
+      </button>
+    </Html>
   );
 }
 
@@ -612,8 +635,8 @@ const CAMPUS_FUNCTIONS = [
     place: '天上的雲',
     summary: '看出席與學習紀錄。',
     href: '/student/progress',
-    position: [18, -50],
-    altitude: 19,
+    position: [18, 8],
+    altitude: 12,
   },
 ];
 
@@ -667,14 +690,11 @@ function SignShape() {
 const SIGN_SCALE = 1.75;
 const RECORD_CLOUD_SCALE = 2.7;
 
-function FunctionSpot({ spot, selected, onSelect, compact = false }) {
-  const [, pointerProps] = usePointerTarget(onSelect, spot.id);
+function FunctionSpot({ spot, selected, lit, onSelect, onLight }) {
+  const [, pointerProps] = usePointerTarget(onSelect, spot.id, onLight);
   const [x, z] = spot.position;
   const y = spot.kind === 'cloud' ? spot.altitude : sampleGroundHeight(x, z);
   const top = spot.kind === 'cloud' ? 0.5 * RECORD_CLOUD_SCALE : 1.28 * SIGN_SCALE;
-  const pinY = top + 1.05;
-  const stem = 0.62;
-  const lean = PIN_LEAN[spot.id] || 0;
   return (
     <group position={[x, y, z]} {...pointerProps}>
       {spot.kind === 'cloud' ? <CloudShape scale={RECORD_CLOUD_SCALE} /> : (
@@ -682,20 +702,16 @@ function FunctionSpot({ spot, selected, onSelect, compact = false }) {
           <SignShape />
         </group>
       )}
-      <group position={[0, pinY - stem, 0]}>
-        <PinStem height={stem} lean={lean} />
+      <group position={[0, top, 0]}>
+        <FunctionMark
+          id={spot.id}
+          name={spot.name}
+          selected={selected}
+          lit={lit}
+          onSelect={onSelect}
+          onLight={onLight}
+        />
       </group>
-      {!compact || selected ? (
-        <Html
-          position={[lean, pinY, 0]}
-          center
-          distanceFactor={selected ? 32 : 40}
-          zIndexRange={[30, 0]}
-          style={{ pointerEvents: 'none' }}
-        >
-          <FunctionPin name={spot.name} current={selected} onSelect={() => onSelect(spot.id)} />
-        </Html>
-      ) : null}
     </group>
   );
 }
@@ -712,8 +728,8 @@ function ToyFill() {
   );
 }
 
-function LandmarkBuilding({ building, base, selected, onSelect, compact = false }) {
-  const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
+function LandmarkBuilding({ building, base, selected, lit, onSelect, onLight }) {
+  const [hovered, pointerProps] = usePointerTarget(onSelect, building.id, onLight);
   const quiet = isContextBuilding(building);
   const interactive = !quiet && Boolean(building.href);
   const look = buildingLook(building);
@@ -773,26 +789,24 @@ function LandmarkBuilding({ building, base, selected, onSelect, compact = false 
           {...(interactive ? pointerProps : { raycast: () => null })}
         />
       ))}
-      {interactive && (!compact || selected) ? (
-        <group position={[x, base + model.crown + 0.02, z]}>
-          <PinStem height={PIN_RAISE[building.id] || 0.86} lean={PIN_LEAN[building.id] || 0} />
-          <Html
-            position={[PIN_LEAN[building.id] || 0, PIN_RAISE[building.id] || 0.86, 0]}
-            center
-            distanceFactor={selected ? 30 : 38}
-            zIndexRange={[20, 0]}
-            style={{ pointerEvents: 'none' }}
-          >
-            <FunctionPin name={building.name} current={selected} />
-          </Html>
+      {interactive ? (
+        <group position={[x, base + model.crown + 0.08, z]}>
+          <FunctionMark
+            id={building.id}
+            name={building.name}
+            selected={selected}
+            lit={lit}
+            onSelect={onSelect}
+            onLight={onLight}
+          />
         </group>
       ) : null}
     </group>
   );
 }
 
-function Building({ building, base, selected, onSelect, compact = false }) {
-  const [hovered, pointerProps] = usePointerTarget(onSelect, building.id);
+function Building({ building, base, selected, lit = false, onSelect, onLight, compact = false }) {
+  const [hovered, pointerProps] = usePointerTarget(onSelect, building.id, onLight);
   const [width, height, depth] = building.size;
   const [x, z] = building.position;
   const active = selected || hovered;
@@ -804,7 +818,9 @@ function Building({ building, base, selected, onSelect, compact = false }) {
         building={building}
         base={base}
         selected={selected}
+        lit={lit}
         onSelect={onSelect}
+        onLight={onLight}
         compact={compact}
       />
     );
@@ -1482,8 +1498,8 @@ function defaultPose(compact = false) {
   return {
     camera: new THREE.Vector3(
       CAMPUS_FOCUS[0] + 8 + VIEW_WEST,
-      CAMPUS_FOCUS_HEIGHT + (compact ? 9 : 7),
-      CAMPUS_FOCUS[1] + (compact ? 26 : 22) + VIEW_SOUTH,
+      CAMPUS_FOCUS_HEIGHT + (compact ? 16.5 : 14.5),
+      CAMPUS_FOCUS[1] + (compact ? 39 : 35) + VIEW_SOUTH,
     ),
     target: new THREE.Vector3(
       CAMPUS_FOCUS[0] + VIEW_WEST,
@@ -1623,7 +1639,7 @@ function GroundedOrbit({
       minPolarAngle={1.05}
       maxPolarAngle={Math.PI / 2.15}
       minDistance={8}
-      maxDistance={36}
+      maxDistance={48}
       target={[
         CAMPUS_FOCUS[0] + VIEW_WEST,
         CAMPUS_FOCUS_HEIGHT + 0.8,
@@ -1848,11 +1864,14 @@ function WebGLGuard({ onLost }) {
 
 function PracticeScene({
   selectedId,
+  armedId,
+  litId,
   flightNonce,
   resetNonce,
   compact,
   lean,
   onSelect,
+  onLight,
   onArrive,
   onLost,
 }) {
@@ -1877,9 +1896,10 @@ function PracticeScene({
         <FunctionSpot
           key={spot.id}
           spot={spot}
-          selected={spot.id === selectedId}
+          selected={spot.id === armedId}
+          lit={spot.id === litId}
           onSelect={onSelect}
-          compact={compact}
+          onLight={onLight}
         />
       ))}
       {MAP_PRACTICE_BUILDINGS.map((building) => (
@@ -1887,8 +1907,10 @@ function PracticeScene({
           key={building.id}
           building={building}
           base={buildingBase(building)}
-          selected={building.id === selectedId}
+          selected={building.id === armedId}
+          lit={building.id === litId}
           onSelect={onSelect}
+          onLight={onLight}
           compact={compact}
         />
       ))}
@@ -1908,12 +1930,44 @@ const FUNCTION_ENTRIES = [
   ...MAP_PRACTICE_BUILDINGS.filter((building) => building.href),
   ...CAMPUS_FUNCTIONS,
 ];
+const KEY_ENTRIES = KEY_ORDER.map((id) => {
+  const entry = FUNCTION_ENTRIES.find((item) => item.id === id);
+  return { ...entry, mark: functionMark(id) };
+});
 const LIBRARY_ID = 'osm-204056231';
+
+function FunctionKey({ armedId, litId, onSelect, onLight }) {
+  return (
+    <nav className="map-practice__key" aria-label="功能">
+      {KEY_ENTRIES.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className={[
+            'map-practice__key-item',
+            item.id === litId ? 'map-practice__key-item--lit' : '',
+          ].filter(Boolean).join(' ')}
+          aria-pressed={item.id === armedId}
+          onClick={() => onSelect(item.id)}
+          onPointerEnter={() => onLight(item.id)}
+          onPointerLeave={() => onLight(null)}
+          onFocus={() => onLight(item.id)}
+          onBlur={() => onLight(null)}
+        >
+          <span className="map-practice__key-num">{item.mark}</span>
+          <span className="map-practice__key-name">{item.name}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
 
 export default function MapPracticePage() {
   const navigate = useNavigate();
   const stage = useMapStage();
   const [selectedId, setSelectedId] = useState(LIBRARY_ID);
+  const [armedId, setArmedId] = useState(null);
+  const [litId, setLitId] = useState(null);
   const [flightNonce, setFlightNonce] = useState(0);
   const [resetNonce, setResetNonce] = useState(0);
   const [flying, setFlying] = useState(false);
@@ -1925,6 +1979,7 @@ export default function MapPracticePage() {
     || MAP_PRACTICE_BUILDINGS[0];
   const choose = (id) => {
     setSelectedId(id);
+    setArmedId(id);
     setFlightNonce((value) => value + 1);
     setFlying(true);
     if (stage.compact) setSheet('peek');
@@ -1985,11 +2040,14 @@ export default function MapPracticePage() {
             <Suspense fallback={null}>
               <PracticeScene
                 selectedId={selected.id}
+                armedId={armedId}
+                litId={litId}
                 flightNonce={flightNonce}
                 resetNonce={resetNonce}
                 compact={stage.compact}
                 lean={stage.lean}
                 onSelect={choose}
+                onLight={setLitId}
                 onArrive={finishFlight}
                 onLost={() => setWebglOk(false)}
               />
@@ -2004,9 +2062,19 @@ export default function MapPracticePage() {
         </button>
       ) : null}
 
+      {showMap ? (
+        <FunctionKey
+          armedId={armedId}
+          litId={litId}
+          onSelect={choose}
+          onLight={setLitId}
+        />
+      ) : null}
+
       <aside
         className={[
           'map-practice__panel',
+          showMap ? 'map-practice__panel--hidden' : '',
           stage.compact && showMap ? 'map-practice__panel--sheet' : '',
           stage.compact && showMap ? `map-practice__panel--${sheet}` : '',
         ].filter(Boolean).join(' ')}
@@ -2016,6 +2084,7 @@ export default function MapPracticePage() {
             type="button"
             className="map-practice__sheet-handle"
             aria-expanded={sheet !== 'collapsed'}
+            tabIndex={-1}
             onClick={cycleSheet}
           >
             <span className="map-practice__sheet-grip" />
@@ -2032,8 +2101,8 @@ export default function MapPracticePage() {
           <p className="map-practice__note">
             {showMap
               ? (stage.compact
-                ? '點功能，鏡頭飛到後就進入該頁。單指可以旋轉，雙指可以縮放。'
-                : '點功能或地圖上的名稱，鏡頭飛到後就進入該頁。拖曳可以旋轉，滾輪可以拉近。')
+                ? '點功能名稱，鏡頭會飛到同一個編號，再進入該頁。單指可以旋轉，雙指可以縮放。'
+                : '點功能名稱，鏡頭會飛到同一個編號，再進入該頁。拖曳可以旋轉，滾輪可以拉近。')
               : '這台裝置目前無法顯示立體地圖，仍可從下面的功能進入頁面。'}
           </p>
           <ul className="map-practice__functions">
@@ -2043,6 +2112,7 @@ export default function MapPracticePage() {
                   type="button"
                   className="map-practice__function"
                   aria-pressed={item.id === selected.id}
+                  tabIndex={showMap ? -1 : undefined}
                   onClick={() => choose(item.id)}
                 >
                   {item.name}
@@ -2057,7 +2127,7 @@ export default function MapPracticePage() {
             ) : null}
             <p className="map-practice__body">{selected.summary}</p>
             {selected.href ? (
-              <Link className="map-practice__link" to={selected.href}>
+              <Link className="map-practice__link" to={selected.href} tabIndex={showMap ? -1 : undefined}>
                 前往{selected.name}
               </Link>
             ) : null}
