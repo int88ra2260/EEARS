@@ -261,11 +261,30 @@ function seaNoiseMask() {
 
 const SEA_NOISE = seaNoiseMask();
 
+function fillBeachPit(col, row, raw) {
+  if (raw >= 0.08) return raw;
+  const { cols, rows, originX, originZ, stepX, stepZ, heights } = MAP_PRACTICE_TERRAIN;
+  const samples = [];
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dc, dr]) => {
+    const nextCol = col + dc;
+    const nextRow = row + dr;
+    if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) return;
+    samples.push(heights[nextRow * cols + nextCol]);
+  });
+  if (samples.length < 3) return raw;
+  const average = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+  if (average < 0.25 || average - raw < 0.2) return raw;
+  const x = originX + col * stepX;
+  const z = originZ + row * stepZ;
+  if (!shoreBarrier(x, z)) return raw;
+  return average;
+}
+
 function terrainVertex(col, row) {
   const { cols, originX, originZ, stepX, stepZ, heights } = MAP_PRACTICE_TERRAIN;
   const x = originX + col * stepX;
   const z = originZ + row * stepZ;
-  const raw = heights[row * cols + col];
+  const raw = fillBeachPit(col, row, heights[row * cols + col]);
   const kind = coverKind(x, z);
   if (SEA_NOISE[row * cols + col] || (raw < 0.15 && seawardOfMoles(x, z))) {
     return {
@@ -620,29 +639,35 @@ const CAMPUS_FUNCTIONS = [
 ];
 
 const SKY_CLOUDS = [
-  { position: [8, -44], altitude: 18.5, scale: 1.6 },
-  { position: [56, 16], altitude: 7.5, scale: 0.82 },
+  { position: [8, -44], altitude: 18.5, scale: 1.7, yaw: 0.5 },
+  { position: [56, 16], altitude: 7.5, scale: 0.9, yaw: -0.7 },
 ];
 
-function CloudShape({ scale = 1 }) {
+const CLOUD_PUFFS = [
+  { position: [0, 0.02, 0], radius: 0.48, squash: 0.58, color: '#fffaf6' },
+  { position: [0.4, 0.1, 0.04], radius: 0.32, squash: 0.7, color: '#ffffff' },
+  { position: [-0.42, 0.08, 0.02], radius: 0.3, squash: 0.66, color: '#f7fbff' },
+  { position: [0.08, 0.24, -0.02], radius: 0.28, squash: 0.72, color: '#fffdfb' },
+  { position: [-0.16, 0.16, 0.1], radius: 0.22, squash: 0.7, color: '#fff7f1' },
+  { position: [0.16, -0.02, 0.12], radius: 0.24, squash: 0.48, color: '#f6e2d0' },
+  { position: [-0.22, -0.01, -0.08], radius: 0.2, squash: 0.46, color: '#f3d8c4' },
+];
+
+function CloudShape({ scale = 1, interactive = false }) {
   return (
     <group scale={scale}>
-      <mesh position={[0, 0.08, 0.05]} castShadow>
-        <sphereGeometry args={[0.42, 8, 6]} />
-        <meshStandardMaterial color="#ffffff" roughness={1} />
-      </mesh>
-      <mesh position={[0.42, 0, 0.06]} castShadow>
-        <sphereGeometry args={[0.3, 8, 6]} />
-        <meshStandardMaterial color="#f3f7fb" roughness={1} />
-      </mesh>
-      <mesh position={[-0.36, 0.01, 0.04]} castShadow>
-        <sphereGeometry args={[0.26, 8, 6]} />
-        <meshStandardMaterial color="#d7e2ec" roughness={1} />
-      </mesh>
-      <mesh position={[0.04, -0.14, 0.02]} castShadow>
-        <sphereGeometry args={[0.24, 8, 5]} />
-        <meshStandardMaterial color="#8ea4b8" roughness={1} />
-      </mesh>
+      {CLOUD_PUFFS.map((puff) => (
+        <mesh
+          key={puff.position.join(',')}
+          position={puff.position}
+          scale={[1, puff.squash, 0.92]}
+          castShadow
+          raycast={interactive ? undefined : () => null}
+        >
+          <sphereGeometry args={[puff.radius, 10, 8]} />
+          <meshStandardMaterial color={puff.color} roughness={1} />
+        </mesh>
+      ))}
     </group>
   );
 }
@@ -676,7 +701,7 @@ function FunctionSpot({ spot, selected, lit, onSelect, onLight }) {
   const top = spot.kind === 'cloud' ? 0.5 * RECORD_CLOUD_SCALE : 1.28 * SIGN_SCALE;
   return (
     <group position={[x, y, z]} {...pointerProps}>
-      {spot.kind === 'cloud' ? <CloudShape scale={RECORD_CLOUD_SCALE} /> : (
+      {spot.kind === 'cloud' ? <CloudShape scale={RECORD_CLOUD_SCALE} interactive /> : (
         <group scale={SIGN_SCALE}>
           <SignShape />
         </group>
@@ -699,7 +724,7 @@ function ToyFill() {
   return (
     <>
       {SKY_CLOUDS.map((cloud) => (
-        <group key={`${cloud.position[0]}-${cloud.position[1]}`} position={[cloud.position[0], cloud.altitude, cloud.position[1]]} raycast={() => null}>
+        <group key={`${cloud.position[0]}-${cloud.position[1]}`} position={[cloud.position[0], cloud.altitude, cloud.position[1]]} rotation={[0, cloud.yaw, 0]} raycast={() => null}>
           <CloudShape scale={cloud.scale} />
         </group>
       ))}
@@ -1868,9 +1893,9 @@ function DistantCity() {
 
 const HILL_SIGN = '國立中山大學';
 const HILL_SIGN_CENTER = [38.5, -9];
-const HILL_LETTER_PITCH = 2.2;
-const HILL_LETTER_WIDTH = 2.05;
-const HILL_LETTER_HEIGHT = 2.7;
+const HILL_LETTER_PITCH = 4.4;
+const HILL_LETTER_WIDTH = 4.1;
+const HILL_LETTER_HEIGHT = 5.4;
 
 function hillSignLetters() {
   const [centerX, centerZ] = HILL_SIGN_CENTER;
@@ -1891,7 +1916,7 @@ function hillSignLetters() {
 const HILL_SIGN_LETTERS = hillSignLetters();
 
 function insideHillSign(x, z) {
-  return HILL_SIGN_LETTERS.some((letter) => Math.hypot(x - letter.x, z - letter.z) < 1.7);
+  return HILL_SIGN_LETTERS.some((letter) => Math.hypot(x - letter.x, z - letter.z) < 3.4);
 }
 
 function letterTexture(char) {
@@ -1926,13 +1951,13 @@ function HillLetter({ char, x, z, yaw }) {
   return (
     <group position={[x, ground + (height * 0.46), z]} rotation={[0, yaw, 0]} raycast={() => null}>
       {[-0.18, 0.18].map((side) => (
-        <mesh key={side} position={[side * width, -height * 0.42, 0.02]} raycast={() => null}>
-          <boxGeometry args={[0.07, height * 0.24, 0.07]} />
+        <mesh key={side} position={[side * width, -height * 0.42, 0.04]} raycast={() => null}>
+          <boxGeometry args={[0.14, height * 0.24, 0.14]} />
           <meshStandardMaterial color="#d5cec2" roughness={0.9} />
         </mesh>
       ))}
       {[0, 1, 2, 3].map((layer) => (
-        <mesh key={layer} position={[0, 0, 0.05 + (layer * 0.028)]} raycast={() => null}>
+        <mesh key={layer} position={[0, 0, 0.1 + (layer * 0.056)]} raycast={() => null}>
           <planeGeometry args={[width, height]} />
           <meshStandardMaterial
             map={texture}
