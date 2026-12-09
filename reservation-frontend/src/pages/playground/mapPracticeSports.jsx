@@ -1820,12 +1820,21 @@ function ringDistance(x, z, ring) {
   return best;
 }
 
+function qijinShade(x, z) {
+  const ix = Math.floor(x * 0.71);
+  const iz = Math.floor(z * 0.64);
+  const n = Math.abs(Math.sin((ix * 12.9898) + (iz * 78.233)) * 43758.5453);
+  return n - Math.floor(n);
+}
+
 function qijinHeight(x, z) {
   const dx = x - QIJIN_HILL[0];
   const dz = z - QIJIN_HILL[1];
-  const hill = 4.6 * Math.exp(-((dx * dx) + (dz * dz)) / (2 * 7.4 * 7.4));
-  const inland = Math.min(1, ringDistance(x, z, QIJIN_SHORE) / 2.6);
-  return 0.07 + (inland * (0.28 + hill));
+  const dome = 4.15 * Math.exp(-((dx * dx) + (dz * dz)) / (2 * 6.6 * 6.6));
+  const ridge = 0.72 * Math.exp(-(((dx * 0.42) + dz) ** 2) / 22) * Math.exp(-(dx * dx) / 70);
+  const crown = 0.28 * Math.exp(-((dx * dx) + (dz * dz)) / 1.35);
+  const inland = Math.min(1, ringDistance(x, z, QIJIN_SHORE) / 2.4);
+  return 0.045 + (inland * (0.2 + dome + ridge + crown));
 }
 
 function buildQijinIsland() {
@@ -1835,7 +1844,7 @@ function buildQijinIsland() {
   const maxX = Math.max(...xs);
   const minZ = Math.min(...zs);
   const maxZ = Math.max(...zs);
-  const step = 1.05;
+  const step = 0.68;
   const cols = Math.ceil((maxX - minX) / step) + 1;
   const rows = Math.ceil((maxZ - minZ) / step) + 1;
   const positions = [];
@@ -1846,16 +1855,32 @@ function buildQijinIsland() {
     const key = `${col},${row}`;
     if (vertexAt.has(key)) return vertexAt.get(key);
     const index = positions.length / 3;
-    const height = qijinHeight(x, z);
-    positions.push(x, height, z);
+    const inside = pointInRing(x, z, QIJIN_SHORE);
     const shore = ringDistance(x, z, QIJIN_SHORE);
-    const grain = Math.abs(Math.sin((x * 0.37) + (z * 0.21)));
-    let color = [0.9, 0.78, 0.52];
-    if (shore > 1.8) color = grain > 0.62 ? [0.42, 0.58, 0.34] : [0.5, 0.66, 0.38];
-    if (height > 1.15) {
-      const rock = Math.min(1, (height - 1.15) / 2.4);
+    const height = inside ? qijinHeight(x, z) : 0.016;
+    positions.push(x, height, z);
+    const patch = qijinShade(x, z);
+    const grass = [
+      0.4 + (patch * 0.16),
+      0.56 + (patch * 0.12),
+      0.32 + (patch * 0.08),
+    ];
+    let color = [0.76, 0.84, 0.8];
+    if (inside) {
+      const sand = [0.86, 0.74, 0.5];
+      const beach = Math.min(1, Math.max(0, (shore - 0.45) / 1.7));
       color = [
-        color[0] + ((0.58 - color[0]) * rock),
+        sand[0] + ((grass[0] - sand[0]) * beach),
+        sand[1] + ((grass[1] - sand[1]) * beach),
+        sand[2] + ((grass[2] - sand[2]) * beach),
+      ];
+      const slope = Math.hypot(
+        qijinHeight(x + 0.7, z) - height,
+        qijinHeight(x, z + 0.7) - height,
+      );
+      const rock = Math.min(1, Math.max(0, (height - 0.85) / 2.5) + Math.max(0, slope - 0.28));
+      color = [
+        color[0] + ((0.6 - color[0]) * rock),
         color[1] + ((0.5 - color[1]) * rock),
         color[2] + ((0.38 - color[2]) * rock),
       ];
@@ -1873,7 +1898,7 @@ function buildQijinIsland() {
         [col + 1, row + 1],
       ].map(([cx, cz]) => [cx, cz, minX + (cx * step), minZ + (cz * step)]);
       const inside = corners.filter((corner) => pointInRing(corner[2], corner[3], QIJIN_SHORE)).length;
-      if (inside < 3) continue;
+      if (inside < 1) continue;
       const ids = corners.map(([cx, cz, x, z]) => addVertex(cx, cz, x, z));
       indices.push(ids[0], ids[2], ids[1], ids[1], ids[2], ids[3]);
     }
@@ -1959,35 +1984,39 @@ function HarborLight({ x, z, body, glass, mast = false }) {
 function KaohsiungLight() {
   const [x, z] = QIJIN_HILL;
   const y = qijinHeight(x, z);
-  const house = [x + 1.15, z + 0.7];
+  const house = [x + 1.85, z + 1.2];
   const houseY = qijinHeight(house[0], house[1]);
   return (
     <group raycast={() => null}>
       <group position={[x, y, z]} raycast={() => null}>
-        <mesh position={[0, 0.82, 0]} raycast={() => null}>
-          <cylinderGeometry args={[0.2, 0.28, 1.64, 8]} />
+        <mesh position={[0, 0.07, 0]} raycast={() => null}>
+          <cylinderGeometry args={[1.15, 1.28, 0.14, 8]} />
+          <meshStandardMaterial color="#e4d8c4" roughness={1} />
+        </mesh>
+        <mesh position={[0, 1.28, 0]} raycast={() => null}>
+          <cylinderGeometry args={[0.28, 0.42, 2.28, 8]} />
           <meshStandardMaterial color="#f7f4ee" roughness={1} />
         </mesh>
-        <mesh position={[0, 1.62, 0]} raycast={() => null}>
-          <cylinderGeometry args={[0.34, 0.34, 0.08, 8]} />
+        <mesh position={[0, 2.4, 0]} raycast={() => null}>
+          <cylinderGeometry args={[0.5, 0.5, 0.08, 8]} />
           <meshStandardMaterial color="#2c3438" roughness={1} />
         </mesh>
-        <mesh position={[0, 1.82, 0]} raycast={() => null}>
-          <cylinderGeometry args={[0.16, 0.18, 0.3, 8]} />
+        <mesh position={[0, 2.62, 0]} raycast={() => null}>
+          <cylinderGeometry args={[0.24, 0.26, 0.36, 8]} />
           <meshStandardMaterial color="#d5e4ef" roughness={0.45} />
         </mesh>
-        <mesh position={[0, 2.04, 0]} raycast={() => null}>
-          <sphereGeometry args={[0.15, 8, 6]} />
+        <mesh position={[0, 2.86, 0]} raycast={() => null}>
+          <cylinderGeometry args={[0.3, 0.16, 0.16, 8]} />
           <meshStandardMaterial color="#2c3438" roughness={1} />
         </mesh>
       </group>
       <group position={[house[0], houseY, house[1]]} raycast={() => null}>
-        <mesh position={[0, 0.22, 0]} raycast={() => null}>
-          <boxGeometry args={[0.72, 0.44, 0.52]} />
+        <mesh position={[0, 0.28, 0]} raycast={() => null}>
+          <boxGeometry args={[1.05, 0.56, 0.74]} />
           <meshStandardMaterial color="#f7f4ee" roughness={1} />
         </mesh>
-        <mesh position={[0, 0.48, 0]} raycast={() => null}>
-          <boxGeometry args={[0.86, 0.1, 0.64]} />
+        <mesh position={[0, 0.62, 0]} raycast={() => null}>
+          <boxGeometry args={[1.22, 0.12, 0.9]} />
           <meshStandardMaterial color="#8d3a32" roughness={1} />
         </mesh>
       </group>
@@ -2038,6 +2067,150 @@ function CihouFort() {
           </mesh>
         </group>
       ))}
+    </group>
+  );
+}
+
+function qijinPath() {
+  const from = [28.8, 149.4];
+  const to = [QIJIN_HILL[0] + 0.15, QIJIN_HILL[1] + 0.2];
+  const steps = 18;
+  const positions = [];
+  const indices = [];
+  const dx = to[0] - from[0];
+  const dz = to[1] - from[1];
+  const span = Math.hypot(dx, dz) || 1;
+  const sideX = (-dz / span) * 0.28;
+  const sideZ = (dx / span) * 0.28;
+  for (let index = 0; index <= steps; index += 1) {
+    const t = index / steps;
+    const x = from[0] + (dx * t);
+    const z = from[1] + (dz * t);
+    const y = qijinHeight(x, z) + 0.045;
+    positions.push(x + sideX, y, z + sideZ, x - sideX, y, z - sideZ);
+  }
+  for (let index = 0; index < steps; index += 1) {
+    const start = index * 2;
+    indices.push(start, start + 1, start + 2, start + 2, start + 1, start + 3);
+  }
+  return setGeometry(positions, indices);
+}
+
+function qijinRocks() {
+  const rocks = [];
+  QIJIN_SHORE.forEach(([x1, z1], index) => {
+    const [x2, z2] = QIJIN_SHORE[(index + 1) % QIJIN_SHORE.length];
+    const midX = (x1 + x2) / 2;
+    const midZ = (z1 + z2) / 2;
+    if (Math.hypot(midX - QIJIN_HILL[0], midZ - QIJIN_HILL[1]) > 18) return;
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const span = Math.hypot(dx, dz) || 1;
+    for (let step = 0; step < 4; step += 1) {
+      const t = (step + 0.35) / 4;
+      const x = x1 + (dx * t);
+      const z = z1 + (dz * t);
+      const nx = -dz / span;
+      const nz = dx / span;
+      const left = [x + (nx * 0.55), z + (nz * 0.55)];
+      const water = pointInRing(left[0], left[1], QIJIN_SHORE) ? -1 : 1;
+      rocks.push({
+        x: x + (nx * water * 0.42),
+        z: z + (nz * water * 0.42),
+        y: 0.07,
+        ry: (index + step) * 0.4,
+        sx: 0.42 + ((step % 3) * 0.12),
+        sy: 0.22 + ((step % 2) * 0.1),
+        sz: 0.36 + ((index % 3) * 0.1),
+      });
+    }
+  });
+  return rocks;
+}
+
+function qijinTrees() {
+  const trees = [];
+  for (let index = 0; index < 36; index += 1) {
+    const angle = index * 2.399963;
+    const radius = 3.4 + ((index % 6) * 0.95);
+    const x = QIJIN_HILL[0] + (Math.cos(angle) * radius);
+    const z = QIJIN_HILL[1] + (Math.sin(angle) * radius * 0.86);
+    if (!pointInRing(x, z, QIJIN_SHORE)) continue;
+    if (Math.hypot(x - 29.4, z - 151.4) < 2.4) continue;
+    const y = qijinHeight(x, z);
+    if (y < 0.55 || y > 2.15) continue;
+    trees.push({
+      x,
+      z,
+      y,
+      s: 0.82 + ((index % 4) * 0.16),
+    });
+  }
+  return trees;
+}
+
+function QijinRocks({ rocks }) {
+  const ref = useRef(null);
+  const geometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    rocks.forEach((rock, index) => {
+      dummy.position.set(rock.x, rock.y, rock.z);
+      dummy.rotation.set(0, rock.ry, 0);
+      dummy.scale.set(rock.sx, rock.sy, rock.sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [rocks]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  if (!rocks.length) return null;
+  return (
+    <instancedMesh ref={ref} args={[geometry, undefined, rocks.length]} frustumCulled={false} raycast={() => null}>
+      <meshStandardMaterial color="#b7a48c" roughness={1} />
+    </instancedMesh>
+  );
+}
+
+function QijinTrees({ trees }) {
+  const canopyRef = useRef(null);
+  const trunkRef = useRef(null);
+  const canopy = useMemo(() => new THREE.ConeGeometry(0.42, 0.72, 6), []);
+  const trunk = useMemo(() => new THREE.CylinderGeometry(0.05, 0.07, 0.28, 5), []);
+  useLayoutEffect(() => {
+    const canopyMesh = canopyRef.current;
+    const trunkMesh = trunkRef.current;
+    if (!canopyMesh || !trunkMesh) return;
+    const dummy = new THREE.Object3D();
+    trees.forEach((tree, index) => {
+      dummy.position.set(tree.x, tree.y + 0.62, tree.z);
+      dummy.rotation.set(0, index * 0.4, 0);
+      dummy.scale.setScalar(tree.s);
+      dummy.updateMatrix();
+      canopyMesh.setMatrixAt(index, dummy.matrix);
+      dummy.position.set(tree.x, tree.y + 0.16, tree.z);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      trunkMesh.setMatrixAt(index, dummy.matrix);
+    });
+    canopyMesh.instanceMatrix.needsUpdate = true;
+    trunkMesh.instanceMatrix.needsUpdate = true;
+  }, [trees]);
+  useEffect(() => () => {
+    canopy.dispose();
+    trunk.dispose();
+  }, [canopy, trunk]);
+  if (!trees.length) return null;
+  return (
+    <group raycast={() => null}>
+      <instancedMesh ref={canopyRef} args={[canopy, undefined, trees.length]} frustumCulled={false} raycast={() => null}>
+        <meshStandardMaterial color="#5d8a3c" roughness={1} />
+      </instancedMesh>
+      <instancedMesh ref={trunkRef} args={[trunk, undefined, trees.length]} frustumCulled={false} raycast={() => null}>
+        <meshStandardMaterial color="#6a5344" roughness={1} />
+      </instancedMesh>
     </group>
   );
 }
@@ -2413,6 +2586,9 @@ function HarborMouth() {
       armor: [...north.armor, ...south.armor],
       posts: north.posts,
       island: buildQijinIsland(),
+      path: qijinPath(),
+      rocks: qijinRocks(),
+      trees: qijinTrees(),
     };
   }, []);
   useEffect(() => () => scene.island.dispose(), [scene.island]);
@@ -2421,13 +2597,22 @@ function HarborMouth() {
       <mesh geometry={scene.island} castShadow receiveShadow raycast={() => null}>
         <meshStandardMaterial vertexColors roughness={1} metalness={0} />
       </mesh>
+      <MeshPaint geometry={scene.path} color="#e7d7b8" cast={false} />
+      <QijinRocks rocks={scene.rocks} />
+      <QijinTrees trees={scene.trees} />
       {QIJIN_HOUSES.map(([x, z, width, depth, color]) => {
         const y = qijinHeight(x, z);
         return (
-          <mesh key={`${x}-${z}`} position={[x, y + 0.16, z]} raycast={() => null}>
-            <boxGeometry args={[width, 0.32, depth]} />
-            <meshStandardMaterial color={color} roughness={1} />
-          </mesh>
+          <group key={`${x}-${z}`} position={[x, y, z]} raycast={() => null}>
+            <mesh position={[0, 0.2, 0]} raycast={() => null}>
+              <boxGeometry args={[width, 0.4, depth]} />
+              <meshStandardMaterial color={color} roughness={1} />
+            </mesh>
+            <mesh position={[0, 0.44, 0]} raycast={() => null}>
+              <boxGeometry args={[width + 0.1, 0.08, depth + 0.1]} />
+              <meshStandardMaterial color="#9a5348" roughness={1} />
+            </mesh>
+          </group>
         );
       })}
       <KaohsiungLight />

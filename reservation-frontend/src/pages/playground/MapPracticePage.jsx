@@ -559,32 +559,14 @@ function usePointerTarget(onSelect, id, onLight) {
   return [hovered, pointerProps];
 }
 
-// 開場畫面由左到右。名稱不放在樓上，只留這個短編號。
-const KEY_ORDER = [
-  'courses',
-  'learning',
-  'my-reservations-board',
-  'record-cloud',
-  'survey-board',
-  'about',
-  'osm-204056231',
-];
-
-const MARK_NUDGE = {
-  courses: -30,
-  learning: 30,
+const BUBBLE_NUDGE = {
+  courses: -36,
+  learning: 36,
 };
 
-function functionMark(id) {
-  const index = KEY_ORDER.indexOf(id);
-  if (index < 0) return '';
-  return String(index + 1).padStart(2, '0');
-}
-
-function FunctionMark({ id, name, selected, lit, onSelect, onLight }) {
-  const mark = functionMark(id);
+function FunctionBubble({ id, name, selected, lit, onSelect, onLight }) {
   const hot = selected || lit;
-  const nudge = MARK_NUDGE[id] || 0;
+  const nudge = BUBBLE_NUDGE[id] || 0;
   return (
     <Html
       center
@@ -593,17 +575,14 @@ function FunctionMark({ id, name, selected, lit, onSelect, onLight }) {
     >
       <button
         type="button"
-        className={hot ? 'map-practice__mark map-practice__mark--lit' : 'map-practice__mark'}
+        className={hot ? 'map-practice__bubble map-practice__bubble--lit' : 'map-practice__bubble'}
         style={{ '--nudge': `${nudge}px` }}
         aria-pressed={selected}
-        aria-label={`${mark} ${name}`}
         onClick={() => onSelect(id)}
         onPointerEnter={() => onLight?.(id)}
         onPointerLeave={() => onLight?.(null)}
       >
-        <span className="map-practice__mark-num">{mark}</span>
-        <span className="map-practice__mark-stem" />
-        <span className="map-practice__mark-dot" />
+        {name}
       </button>
     </Html>
   );
@@ -703,7 +682,7 @@ function FunctionSpot({ spot, selected, lit, onSelect, onLight }) {
         </group>
       )}
       <group position={[0, top, 0]}>
-        <FunctionMark
+        <FunctionBubble
           id={spot.id}
           name={spot.name}
           selected={selected}
@@ -791,7 +770,7 @@ function LandmarkBuilding({ building, base, selected, lit, onSelect, onLight }) 
       ))}
       {interactive ? (
         <group position={[x, base + model.crown + 0.08, z]}>
-          <FunctionMark
+          <FunctionBubble
             id={building.id}
             name={building.name}
             selected={selected}
@@ -1463,6 +1442,137 @@ function StaticLayer({ items, parts, lift = 0 }) {
   ));
 }
 
+function westHillTrail() {
+  return MAP_PRACTICE_ROADS.find((road) => {
+    if (road.kind !== 'foot' || road.points.length < 40) return false;
+    const [x, z] = road.points[0];
+    const end = road.points[road.points.length - 1];
+    return x < 5 && z < -12 && end[0] > 10 && end[1] > 8;
+  });
+}
+
+function hillShoreDressing() {
+  const road = westHillTrail();
+  const trees = [];
+  const shrubs = [];
+  const rocks = [];
+  const grass = [];
+  if (!road) return { trees, shrubs, rocks, grass, trail: null };
+  const positions = [];
+  const indices = [];
+  road.points.forEach((point, index) => {
+    const [leftX, leftZ, rightX, rightZ] = roadOffset(road.points, index, 0.28);
+    positions.push(
+      leftX, sampleGroundHeight(leftX, leftZ) + 0.09, leftZ,
+      rightX, sampleGroundHeight(rightX, rightZ) + 0.09, rightZ,
+    );
+  });
+  for (let index = 0; index < road.points.length - 1; index += 1) {
+    const start = index * 2;
+    indices.push(start, start + 1, start + 2, start + 2, start + 1, start + 3);
+  }
+  const trail = new THREE.BufferGeometry();
+  trail.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  trail.setIndex(indices);
+  trail.computeVertexNormals();
+  walkRoad(road, 5.2, (x, z, dx, dz) => {
+    [1, -1].some((side) => {
+      const px = x + (-dz * 1.25 * side);
+      const pz = z + (dx * 1.25 * side);
+      const height = sampleGroundHeight(px, pz);
+      const kind = coverKind(px, pz);
+      if (height < 0.8 || height > 4.4 || kind === 'beach' || kind === 'water' || insideBuilding(px, pz)) return false;
+      trees.push([px, pz, 0.82 + (terrainGrain(px, pz) * 0.4)]);
+      return true;
+    });
+  });
+  walkRoad(road, 3.4, (x, z, dx, dz) => {
+    const px = x + (-dz * 0.72);
+    const pz = z + (dx * 0.72);
+    const height = sampleGroundHeight(px, pz);
+    const kind = coverKind(px, pz);
+    if (height < 0.55 || kind === 'water' || insideBuilding(px, pz)) return;
+    shrubs.push([px, pz, 0.7 + (terrainGrain(px + 1, pz) * 0.35), 1]);
+  });
+  walkRoad(road, 7.5, (x, z, dx, dz) => {
+    const spots = [1, -1].map((side) => {
+      const px = x + (-dz * 2.6 * side);
+      const pz = z + (dx * 2.6 * side);
+      return { px, pz, height: sampleGroundHeight(px, pz) };
+    }).sort((a, b) => a.height - b.height);
+    const spot = spots[0];
+    const kind = coverKind(spot.px, spot.pz);
+    if (spot.height < 0.4 || spot.height > 3.4 || kind === 'water' || insideBuilding(spot.px, spot.pz)) return;
+    rocks.push(spot);
+  });
+  [
+    [-5.2, -9.4], [-12.4, -22.6], [-16.8, -33.5], [-22.2, -40.8], [-27.4, -48.6],
+  ].forEach(([x, z], index) => {
+    const height = sampleGroundHeight(x, z);
+    if (height < 0.2 || coverKind(x, z) === 'water') return;
+    grass.push({ x, z, y: height, s: 0.7 + ((index % 3) * 0.15) });
+  });
+  return { trees, shrubs, rocks, grass, trail };
+}
+
+function HillShore() {
+  const rockRef = useRef(null);
+  const grassRef = useRef(null);
+  const dressing = useMemo(() => hillShoreDressing(), []);
+  const rockGeometry = useMemo(() => new THREE.BoxGeometry(0.55, 0.28, 0.42), []);
+  const grassGeometry = useMemo(() => new THREE.ConeGeometry(0.22, 0.36, 5), []);
+  useLayoutEffect(() => {
+    const rockMesh = rockRef.current;
+    const grassMesh = grassRef.current;
+    const dummy = new THREE.Object3D();
+    if (rockMesh) {
+      dressing.rocks.forEach((rock, index) => {
+        dummy.position.set(rock.px, rock.height + 0.08, rock.pz);
+        dummy.rotation.set(0, index * 0.7, 0);
+        dummy.scale.set(0.8 + ((index % 3) * 0.25), 0.7 + ((index % 2) * 0.3), 1);
+        dummy.updateMatrix();
+        rockMesh.setMatrixAt(index, dummy.matrix);
+      });
+      rockMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (grassMesh) {
+      dressing.grass.forEach((tuft, index) => {
+        dummy.position.set(tuft.x, tuft.y + 0.16, tuft.z);
+        dummy.rotation.set(0, index, 0);
+        dummy.scale.setScalar(tuft.s);
+        dummy.updateMatrix();
+        grassMesh.setMatrixAt(index, dummy.matrix);
+      });
+      grassMesh.instanceMatrix.needsUpdate = true;
+    }
+  }, [dressing]);
+  useEffect(() => () => {
+    dressing.trail?.dispose();
+    rockGeometry.dispose();
+    grassGeometry.dispose();
+  }, [dressing, grassGeometry, rockGeometry]);
+  if (!dressing.trail) return null;
+  return (
+    <group raycast={() => null}>
+      <mesh geometry={dressing.trail} receiveShadow raycast={() => null}>
+        <meshStandardMaterial color="#cbb892" roughness={1} metalness={0} polygonOffset polygonOffsetFactor={-2} />
+      </mesh>
+      <PlantLayer plants={dressing.trees} />
+      <PlantLayer plants={dressing.shrubs} shrub />
+      {dressing.rocks.length ? (
+        <instancedMesh ref={rockRef} args={[rockGeometry, undefined, dressing.rocks.length]} frustumCulled={false} raycast={() => null}>
+          <meshStandardMaterial color="#a89884" roughness={1} />
+        </instancedMesh>
+      ) : null}
+      {dressing.grass.length ? (
+        <instancedMesh ref={grassRef} args={[grassGeometry, undefined, dressing.grass.length]} frustumCulled={false} raycast={() => null}>
+          <meshStandardMaterial color="#6e8f46" roughness={1} />
+        </instancedMesh>
+      ) : null}
+    </group>
+  );
+}
+
 function CampusDressing() {
   const dressing = useMemo(() => sceneDressing(), []);
   return (
@@ -1484,10 +1594,25 @@ function groundClearance(x, z) {
 
 const FLIGHT_DIRECTION = new THREE.Vector3(0.14, 0.46, 0.88).normalize();
 const FLIGHT_SECONDS = 0.72;
+const PULL_SECONDS = 2;
+const PULL_FRAME_RATE = 144;
+const PULL_EASE_FRAME = 144;
+const MAX_DISTANCE = 48;
 const PANEL_SHIFT = 1.5;
 
 function easeOutCubic(amount) {
   return 1 - ((1 - amount) ** 3);
+}
+
+function pullAmount(elapsed) {
+  // 144fps 的第 144 幀是第 1 秒：這之前等速，之後才減速。
+  const easeStart = PULL_EASE_FRAME / PULL_FRAME_RATE;
+  const span = Math.max(PULL_SECONDS - easeStart, 0.001);
+  const cruise = 3 / (3 + span / easeStart);
+  const t = Math.min(PULL_SECONDS, Math.max(0, elapsed));
+  if (t <= easeStart) return (cruise / easeStart) * t;
+  const s = (t - easeStart) / span;
+  return cruise + ((1 - cruise) * easeOutCubic(s));
 }
 
 function reducedMotion() {
@@ -1507,6 +1632,20 @@ function defaultPose(compact = false) {
       CAMPUS_FOCUS[1] + VIEW_SOUTH,
     ),
   };
+}
+
+function overviewCamera(fromPos, fromTarget, elapsed) {
+  const offset = fromPos.clone().sub(fromTarget);
+  const startLength = Math.max(offset.length(), 0.001);
+  const pull = pullAmount(elapsed);
+  const heading = Math.atan2(offset.x, offset.z);
+  const delta = Math.atan2(Math.sin(-heading), Math.cos(-heading));
+  const turned = heading + (delta * pull);
+  const horizontal = Math.hypot(offset.x, offset.z);
+  offset.x = Math.sin(turned) * horizontal;
+  offset.z = Math.cos(turned) * horizontal;
+  offset.setLength(THREE.MathUtils.lerp(startLength, MAX_DISTANCE, pull));
+  return fromTarget.clone().add(offset);
 }
 
 function flightPose(id, compact = false) {
@@ -1558,6 +1697,7 @@ function GroundedOrbit({
 }) {
   const controls = useRef(null);
   const flight = useRef(null);
+  const introduced = useRef(false);
   const arrive = useRef(onArrive);
   const fromPos = useRef(new THREE.Vector3());
   const toPos = useRef(new THREE.Vector3());
@@ -1566,22 +1706,37 @@ function GroundedOrbit({
   arrive.current = onArrive;
 
   useEffect(() => {
-    if (!resetNonce) return undefined;
+    if (introduced.current) return undefined;
     const orbit = controls.current;
-    const pose = defaultPose(compact);
-    if (!orbit?.object || !pose) return undefined;
+    if (!orbit?.object) return undefined;
+    introduced.current = true;
     fromPos.current.copy(orbit.object.position);
     fromTarget.current.copy(orbit.target);
-    toTarget.current.copy(pose.target);
-    toPos.current.copy(pose.camera);
     flight.current = {
       elapsed: 0,
-      duration: reducedMotion() ? 0 : FLIGHT_SECONDS,
+      duration: reducedMotion() ? 0 : PULL_SECONDS,
       id: null,
+      overview: true,
     };
     orbit.enabled = false;
     return undefined;
-  }, [compact, resetNonce]);
+  }, [compact]);
+
+  useEffect(() => {
+    if (!resetNonce) return undefined;
+    const orbit = controls.current;
+    if (!orbit?.object) return undefined;
+    fromPos.current.copy(orbit.object.position);
+    fromTarget.current.copy(orbit.target);
+    flight.current = {
+      elapsed: 0,
+      duration: reducedMotion() ? 0 : PULL_SECONDS,
+      id: null,
+      overview: true,
+    };
+    orbit.enabled = false;
+    return undefined;
+  }, [resetNonce]);
 
   useEffect(() => {
     if (!flightNonce) return undefined;
@@ -1610,8 +1765,14 @@ function GroundedOrbit({
       move.elapsed += delta;
       const amount = move.duration <= 0 ? 1 : Math.min(1, move.elapsed / move.duration);
       const eased = move.duration <= 0 ? 1 : easeOutCubic(amount);
-      camera.position.lerpVectors(fromPos.current, toPos.current, eased);
-      orbit.target.lerpVectors(fromTarget.current, toTarget.current, eased);
+      if (move.overview) {
+        const elapsed = move.duration <= 0 ? PULL_SECONDS : move.elapsed;
+        camera.position.copy(overviewCamera(fromPos.current, fromTarget.current, elapsed));
+        orbit.target.copy(fromTarget.current);
+      } else {
+        camera.position.lerpVectors(fromPos.current, toPos.current, eased);
+        orbit.target.lerpVectors(fromTarget.current, toTarget.current, eased);
+      }
       const cameraFloor = groundClearance(camera.position.x, camera.position.z) + 0.4;
       if (camera.position.y < cameraFloor) camera.position.y = cameraFloor;
       const targetFloor = groundClearance(orbit.target.x, orbit.target.z) + 0.15;
@@ -1639,7 +1800,7 @@ function GroundedOrbit({
       minPolarAngle={1.05}
       maxPolarAngle={Math.PI / 2.15}
       minDistance={8}
-      maxDistance={48}
+      maxDistance={MAX_DISTANCE}
       target={[
         CAMPUS_FOCUS[0] + VIEW_WEST,
         CAMPUS_FOCUS_HEIGHT + 0.8,
@@ -1888,6 +2049,7 @@ function PracticeScene({
       <DistantCity />
       <SportsGround />
       <Plants />
+      <HillShore />
       <HillSign />
       <StreetLife />
       <CampusDressing />
@@ -1930,37 +2092,7 @@ const FUNCTION_ENTRIES = [
   ...MAP_PRACTICE_BUILDINGS.filter((building) => building.href),
   ...CAMPUS_FUNCTIONS,
 ];
-const KEY_ENTRIES = KEY_ORDER.map((id) => {
-  const entry = FUNCTION_ENTRIES.find((item) => item.id === id);
-  return { ...entry, mark: functionMark(id) };
-});
 const LIBRARY_ID = 'osm-204056231';
-
-function FunctionKey({ armedId, litId, onSelect, onLight }) {
-  return (
-    <nav className="map-practice__key" aria-label="功能">
-      {KEY_ENTRIES.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          className={[
-            'map-practice__key-item',
-            item.id === litId ? 'map-practice__key-item--lit' : '',
-          ].filter(Boolean).join(' ')}
-          aria-pressed={item.id === armedId}
-          onClick={() => onSelect(item.id)}
-          onPointerEnter={() => onLight(item.id)}
-          onPointerLeave={() => onLight(null)}
-          onFocus={() => onLight(item.id)}
-          onBlur={() => onLight(null)}
-        >
-          <span className="map-practice__key-num">{item.mark}</span>
-          <span className="map-practice__key-name">{item.name}</span>
-        </button>
-      ))}
-    </nav>
-  );
-}
 
 export default function MapPracticePage() {
   const navigate = useNavigate();
@@ -1970,7 +2102,7 @@ export default function MapPracticePage() {
   const [litId, setLitId] = useState(null);
   const [flightNonce, setFlightNonce] = useState(0);
   const [resetNonce, setResetNonce] = useState(0);
-  const [flying, setFlying] = useState(false);
+  const [flying, setFlying] = useState(true);
   const [sheet, setSheet] = useState('peek');
   const [webglOk, setWebglOk] = useState(canUseWebGL);
   const [pageHidden, setPageHidden] = useState(false);
@@ -2010,7 +2142,7 @@ export default function MapPracticePage() {
 
   useEffect(() => {
     if (!flying) return undefined;
-    const timer = window.setTimeout(() => setFlying(false), 1200);
+    const timer = window.setTimeout(() => setFlying(false), 2800);
     return () => window.clearTimeout(timer);
   }, [flying, flightNonce, resetNonce]);
 
@@ -2062,15 +2194,6 @@ export default function MapPracticePage() {
         </button>
       ) : null}
 
-      {showMap ? (
-        <FunctionKey
-          armedId={armedId}
-          litId={litId}
-          onSelect={choose}
-          onLight={setLitId}
-        />
-      ) : null}
-
       <aside
         className={[
           'map-practice__panel',
@@ -2101,8 +2224,8 @@ export default function MapPracticePage() {
           <p className="map-practice__note">
             {showMap
               ? (stage.compact
-                ? '點功能名稱，鏡頭會飛到同一個編號，再進入該頁。單指可以旋轉，雙指可以縮放。'
-                : '點功能名稱，鏡頭會飛到同一個編號，再進入該頁。拖曳可以旋轉，滾輪可以拉近。')
+                ? '點功能名稱，鏡頭會飛到該處，再進入頁面。單指可以旋轉，雙指可以縮放。'
+                : '點功能名稱，鏡頭會飛到該處，再進入頁面。拖曳可以旋轉，滾輪可以拉近。')
               : '這台裝置目前無法顯示立體地圖，仍可從下面的功能進入頁面。'}
           </p>
           <ul className="map-practice__functions">
