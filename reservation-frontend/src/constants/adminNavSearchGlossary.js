@@ -237,6 +237,7 @@ export const ADMIN_NAV_SEARCH_GLOSSARY = {
   ],
 
   'la-people': ['學生名單', '尚未達標', '同一批', '學生探索', '接近 B2', '追蹤名單', '個人軌跡', '學號'],
+  'proficiency-survey': ['英檢調查', '系所審核', '成績入庫', 'Proficiency Survey'],
   'learning-analytics-overview': ['KPI', '總覽', '學習成效', '學習成效概況', '成效分析', '趨勢比較', '中心成效'],
   'learning-analytics-kpi-report': ['B2 KPI', '一鍵報表', 'KPI 報表', '學期達標', '正式報表', '聽讀成對'],
   'learning-analytics-cohorts': ['入學屆別', 'cohort', '群體', '四技能', 'GSE', 'GSE 比較', '技能成長', '系所比較', '系所差異'],
