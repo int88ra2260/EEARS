@@ -3,6 +3,7 @@ import {
   sendStudentEmailVerification,
   verifyStudentEmailCode,
 } from '../../services/studentAuthApi';
+import { useLanguage } from '../../context/LanguageContext';
 
 function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
@@ -14,9 +15,12 @@ export default function StudentAccountEmailVerification({
   emailVerificationToken,
   verifiedEmail,
   onVerified,
-  hint = '驗證碼約 10 分鐘內有效。完成驗證後才能建立帳號。',
-  verifiedMessage = '信箱已驗證，可以建立帳號',
+  hint,
+  verifiedMessage,
 }) {
+  const { t } = useLanguage();
+  const hintText = hint || t('studentFlow.emailHintDefault');
+  const verifiedText = verifiedMessage || t('studentFlow.emailVerifiedCanRegister');
   const [code, setCode] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [statusVariant, setStatusVariant] = useState('secondary');
@@ -43,7 +47,7 @@ export default function StudentAccountEmailVerification({
   }, [normalizedEmail]);
 
   if (!normalizedEmail) {
-    return <p className="form-text">請先填寫信箱，再寄送驗證碼。</p>;
+    return <p className="form-text">{t('studentFlow.emailRequiredFirst')}</p>;
   }
 
   const handleSend = async () => {
@@ -56,17 +60,17 @@ export default function StudentAccountEmailVerification({
       });
       if (!ok) {
         setStatusVariant('danger');
-        setStatusMsg(data.message || data.error || '寄送失敗，請稍後再試');
+        setStatusMsg(data.message || data.error || t('studentFlow.sendFailed'));
         if (data.retryAfterSec) setCooldownSec(Number(data.retryAfterSec) || 60);
         return;
       }
       setStatusVariant('success');
-      setStatusMsg(data.message || '驗證碼已寄出，請到信箱查收，也看一下垃圾信件匣');
+      setStatusMsg(data.message || t('studentFlow.codeSent'));
       setCooldownSec(60);
       onVerified({ token: '', verifiedEmail: '' });
     } catch {
       setStatusVariant('danger');
-      setStatusMsg('寄送失敗，請稍後再試');
+      setStatusMsg(t('studentFlow.sendFailed'));
     } finally {
       setSending(false);
     }
@@ -82,18 +86,18 @@ export default function StudentAccountEmailVerification({
       });
       if (!ok) {
         setStatusVariant('danger');
-        setStatusMsg(data.message || data.error || '驗證失敗');
+        setStatusMsg(data.message || data.error || t('studentFlow.verifyFailed'));
         return;
       }
       setStatusVariant('success');
-      setStatusMsg(verifiedMessage);
+      setStatusMsg(verifiedText);
       onVerified({
         token: data.emailVerificationToken,
         verifiedEmail: data.email || normalizedEmail,
       });
     } catch {
       setStatusVariant('danger');
-      setStatusMsg('驗證失敗，請稍後再試');
+      setStatusMsg(t('studentFlow.verifyFailedLater'));
     } finally {
       setVerifying(false);
     }
@@ -101,7 +105,7 @@ export default function StudentAccountEmailVerification({
 
   return (
     <div className="mb-3">
-      <label className="form-label" htmlFor="student-register-code">信箱驗證碼</label>
+      <label className="form-label" htmlFor="student-register-code">{t('studentFlow.codeLabel')}</label>
       <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
         <button
           type="button"
@@ -109,9 +113,9 @@ export default function StudentAccountEmailVerification({
           onClick={handleSend}
           disabled={sending || cooldownSec > 0}
         >
-          {sending ? '寄送中…' : cooldownSec > 0 ? `重新寄送（${cooldownSec} 秒）` : '寄送驗證碼'}
+          {sending ? t('studentFlow.sending') : cooldownSec > 0 ? t('studentFlow.resendIn', { seconds: cooldownSec }) : t('studentFlow.sendCode')}
         </button>
-        <span className="form-text mb-0">將寄到 {normalizedEmail}</span>
+        <span className="form-text mb-0">{t('studentFlow.sendTo', { email: normalizedEmail })}</span>
       </div>
       <div className="input-group">
         <input
@@ -120,7 +124,7 @@ export default function StudentAccountEmailVerification({
           inputMode="numeric"
           autoComplete="one-time-code"
           maxLength={6}
-          placeholder="6 位驗證碼"
+          placeholder={t('studentFlow.codePlaceholder')}
           value={code}
           onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
           disabled={verifiedOk}
@@ -131,12 +135,12 @@ export default function StudentAccountEmailVerification({
           onClick={handleVerify}
           disabled={verifying || verifiedOk || code.length !== 6}
         >
-          {verifiedOk ? '已驗證' : verifying ? '驗證中…' : '確認驗證'}
+          {verifiedOk ? t('studentFlow.verified') : verifying ? t('studentFlow.verifying') : t('studentFlow.confirmCode')}
         </button>
       </div>
-      {verifiedOk ? <p className="text-success small mt-2 mb-0">這個信箱已驗證。</p> : null}
+      {verifiedOk ? <p className="text-success small mt-2 mb-0">{t('studentFlow.mailboxVerified')}</p> : null}
       {statusMsg ? <p className={`text-${statusVariant} small mt-2 mb-0`}>{statusMsg}</p> : null}
-      <p className="form-text mb-0">{hint}</p>
+      <p className="form-text mb-0">{hintText}</p>
     </div>
   );
 }

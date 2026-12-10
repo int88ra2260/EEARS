@@ -1,6 +1,9 @@
 import React from 'react';
 import { Button } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
+import 'dayjs/locale/zh-tw';
+import { useLanguage } from '../../context/LanguageContext';
 import { getEventLocationDisplay } from '../../utils/eventLocation';
 import { calculateReservationTime } from '../../utils/reservationTime';
 import { formatBookingCode } from '../../utils/bookingCode';
@@ -19,10 +22,12 @@ export default function BookingSuccessView({
   onClose,
 }) {
   const navigate = useNavigate();
+  const { t, lang } = useLanguage();
+  const dateLocale = lang === 'en' ? 'en' : 'zh-tw';
 
   const safeEvent = event || {};
-  const eventName = safeEvent.name || '（未提供活動名稱）';
-  const eventDate = safeEvent.date || '（未提供日期）';
+  const eventName = safeEvent.name || t('studentFlow.eventNameMissing');
+  const eventDate = safeEvent.date || t('studentFlow.dateMissing');
   const eventStart = safeEvent.startTime || '--:--';
   const eventEnd = safeEvent.endTime || '--:--';
   const typeSlug = eventTypeFilterToQueryParam(safeEvent.eventType || 'all');
@@ -34,16 +39,17 @@ export default function BookingSuccessView({
   let openEndLabel = '';
   try {
     const { openStart, openEnd } = calculateReservationTime(safeEvent);
-    openStartLabel = openStart.format('YYYY/MM/DD dddd HH:mm');
-    openEndLabel = openEnd.format('YYYY/MM/DD dddd HH:mm');
+    openStartLabel = openStart.locale(dateLocale).format('YYYY/MM/DD dddd HH:mm');
+    openEndLabel = openEnd.locale(dateLocale).format('YYYY/MM/DD dddd HH:mm');
   } catch {
     // ignore
   }
 
-  const locationLabel = getEventLocationDisplay(safeEvent) || '（未提供地點）';
-  const emailLabel = studentEmail || '您填寫的 Email';
+  const locationLabel = getEventLocationDisplay(safeEvent) || t('studentFlow.locationMissing');
+  const emailLabel = studentEmail || t('studentFlow.emailFallback');
   const bookingIdLabel = formatBookingCode(bookingCode, reservationId);
-  const successAtLabel = successAt ? new Date(successAt).toLocaleString('zh-TW') : new Date().toLocaleString('zh-TW');
+  const timeLocale = lang === 'en' ? 'en-US' : 'zh-TW';
+  const successAtLabel = new Date(successAt || Date.now()).toLocaleString(timeLocale);
 
   const handleMyReservations = () => {
     if (typeof onClose === 'function') onClose();
@@ -75,39 +81,40 @@ export default function BookingSuccessView({
           <i className="fas fa-check" />
         </div>
         <div>
-          <h4 className="mb-0">預約成功！</h4>
-          <p className="text-muted mb-0 small">已完成此次預約，請留意下方提醒。</p>
+          <h4 className="mb-0">{t('studentFlow.successTitle')}</h4>
+          <p className="text-muted mb-0 small">{t('studentFlow.successLead')}</p>
         </div>
       </div>
 
       <div className="alert alert-warning py-2 mt-2 mb-2">
-        <strong>請攜帶學生證。</strong>
-        參加活動請務必攜帶學生證。現場簽到時需出示學生證，才能計入課堂加分。
+        <strong>{t('studentFlow.bringIdTitle')}</strong>
+        {' '}
+        {t('studentFlow.bringIdBody')}
       </div>
 
       <div className="booking-success__columns">
         <div className="alert alert-info py-2 mb-2 mb-md-0">
-          <strong>活動資訊</strong>
+          <strong>{t('studentFlow.eventInfo')}</strong>
           <div className="mt-1">
-            <div><strong>活動名稱：</strong> {eventName}</div>
-            <div><strong>日期：</strong> {eventDate}</div>
-            <div><strong>時間：</strong> {eventStart} - {eventEnd}</div>
-            <div><strong>地點：</strong> {locationLabel}</div>
+            <div><strong>{t('studentFlow.eventName')}</strong> {eventName}</div>
+            <div><strong>{t('studentFlow.date')}</strong> {eventDate}</div>
+            <div><strong>{t('studentFlow.time')}</strong> {eventStart} - {eventEnd}</div>
+            <div><strong>{t('studentFlow.locationLabel')}</strong> {locationLabel}</div>
             {openStartLabel && openEndLabel ? (
               <>
-                <div><strong>開放時間：</strong> {openStartLabel}</div>
-                <div><strong>截止時間：</strong> {openEndLabel}</div>
+                <div><strong>{t('studentFlow.openTime')}</strong> {openStartLabel}</div>
+                <div><strong>{t('studentFlow.deadline')}</strong> {openEndLabel}</div>
               </>
             ) : null}
           </div>
         </div>
 
         <div className="alert alert-secondary py-2 mb-2 mb-md-0 text-center">
-          <div><strong>預約編號／現場簽到碼</strong></div>
-          <div className="mt-1">{bookingIdLabel}</div>
+          <div><strong>{t('studentFlow.bookingCodeTitle')}</strong></div>
+          <div className="mt-1">{bookingIdLabel === '（未提供）' ? t('studentFlow.notProvided') : bookingIdLabel}</div>
           <CheckinQrCanvas value={bookingIdLabel} size={180} className="booking-success__qr mt-2" />
-          <div className="small text-muted mt-1">活動現場請出示此 QR 或簽到碼</div>
-          <div className="small text-muted mt-1">建立時間：{successAtLabel}</div>
+          <div className="small text-muted mt-1">{t('studentFlow.showQrHint')}</div>
+          <div className="small text-muted mt-1">{t('studentFlow.createdAtLabel')}{successAtLabel}</div>
         </div>
       </div>
 
@@ -122,23 +129,21 @@ export default function BookingSuccessView({
       />
 
       <p className="small text-muted mb-0 mt-2">
-        預約資訊將寄至 <strong>{emailLabel}</strong>。
-        若無法參加，請在<strong>活動開始前至少 2 小時</strong>取消，否則可能記違規。
-        未收到信請先看垃圾信匣。關閉此視窗後，可到「我的預約」再次出示簽到 QR。
+        {t('studentFlow.emailNotice', { email: emailLabel })}
       </p>
 
       <div className="mt-2 d-flex flex-column flex-sm-row flex-wrap gap-2">
         <Button variant="primary" onClick={handleMyReservations}>
-          查看我的預約
+          {t('studentFlow.myReservations')}
         </Button>
         <Button variant="outline-primary" onClick={handlePhrasebook}>
-          活動前語言支援
+          {t('studentFlow.phrasebook')}
         </Button>
         <Button variant="outline-primary" onClick={handleBookAnother}>
-          再預約一場
+          {t('studentFlow.bookAnother')}
         </Button>
         <Button variant="outline-secondary" onClick={handleProgress}>
-          查看我的英語進度
+          {t('studentFlow.myProgress')}
         </Button>
       </div>
     </div>

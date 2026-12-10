@@ -13,25 +13,26 @@ import { useLanguage } from '../../context/LanguageContext';
 import '../../styles/public-ui.css';
 import './StudentProgressPage.css';
 
-const ENGLISH_TEST_STATUS_LABELS = {
-  pending: '審核中',
-  approved: '已通過',
-  revision: '請修正',
-  success: '報名成功',
-  failed: '報名失敗',
+const ENGLISH_TEST_STATUS_KEYS = {
+  pending: 'studentFlow.examPending',
+  approved: 'studentFlow.examApproved',
+  revision: 'studentFlow.examRevision',
+  success: 'studentFlow.examSuccess',
+  failed: 'studentFlow.examFailed',
 };
 
-const BESTEP_EXAM_TYPE_LABELS = {
-  L: '聽力 (L)',
-  R: '閱讀 (R)',
-  S: '口說 (S)',
-  W: '寫作 (W)',
-  LR: '聽讀 (LR)',
-  SW: '說寫 (SW)',
+const BESTEP_EXAM_TYPE_KEYS = {
+  L: 'studentFlow.bestepL',
+  R: 'studentFlow.bestepR',
+  S: 'studentFlow.bestepS',
+  W: 'studentFlow.bestepW',
+  LR: 'studentFlow.bestepLR',
+  SW: 'studentFlow.bestepSW',
 };
 
-function formatBestepExamType(examType) {
-  return BESTEP_EXAM_TYPE_LABELS[examType] || examType || '—';
+function formatBestepExamType(examType, t) {
+  const key = BESTEP_EXAM_TYPE_KEYS[examType];
+  return key ? t(key) : (examType || '—');
 }
 
 function formatEventWhen(record) {
@@ -40,9 +41,9 @@ function formatEventWhen(record) {
   return `${record.date}${time}`;
 }
 
-const PRACTICE_PHASE_LABELS = {
-  pre_activity: '會前',
-  post_activity: '活動後',
+const PRACTICE_PHASE_KEYS = {
+  pre_activity: 'studentFlow.practicePhasePre',
+  post_activity: 'studentFlow.practicePhasePost',
 };
 
 function practiceReplayHref(item) {
@@ -53,55 +54,55 @@ function practiceReplayHref(item) {
   return links[index]?.href || '/activities/english-table/topics';
 }
 
-function practiceQuestionText(item) {
+function practiceQuestionText(item, t) {
   const session = getEnglishTableTopic(item.activityDate);
   const index = Number(item.questionNumber) - 1;
-  return session?.questions?.[index] || `第 ${item.questionNumber} 題`;
+  return session?.questions?.[index] || t('studentFlow.practiceQuestion', { n: item.questionNumber });
 }
 
-function SpeakingPracticeSection({ practice }) {
+function SpeakingPracticeSection({ practice, t }) {
   const items = practice?.items || [];
   return (
     <section className="student-progress-card public-card student-progress-card--wide mt-3">
-      <h2 className="h5">口說練習</h2>
-      <p className="text-muted small">{practice?.disclaimer}</p>
+      <h2 className="h5">{t('studentFlow.practiceTitle')}</h2>
+      <p className="text-muted small">{t('studentFlow.practiceDisclaimer')}</p>
       {items.length ? (
         <ul className="student-progress-practice-list list-unstyled mb-0">
           {items.map((item) => (
             <li key={item.attemptUid || `${item.activityDate}-${item.questionNumber}-${item.activityPhase}`} className="student-progress-practice">
               <div className="student-progress-practice__meta">
                 <span>{item.activityDate}</span>
-                <span>{PRACTICE_PHASE_LABELS[item.activityPhase] || '練習'}</span>
-                <span>第 {item.questionNumber} 題</span>
+                <span>{t(PRACTICE_PHASE_KEYS[item.activityPhase] || 'studentFlow.practicePhaseGeneric')}</span>
+                <span>{t('studentFlow.practiceQuestion', { n: item.questionNumber })}</span>
               </div>
-              <p className="student-progress-practice__question">{practiceQuestionText(item)}</p>
+              <p className="student-progress-practice__question">{practiceQuestionText(item, t)}</p>
               {item.heard ? (
                 <div className="student-progress-practice__line">
-                  <span>上次聽到</span>
+                  <span>{t('studentFlow.practiceHeard')}</span>
                   <p>{item.heard}</p>
                 </div>
               ) : null}
               {item.say ? (
                 <div className="student-progress-practice__line">
-                  <span>可以接這句</span>
+                  <span>{t('studentFlow.practiceSay')}</span>
                   <p>{item.say}</p>
                 </div>
               ) : null}
               <div className="d-flex flex-wrap gap-2 mt-2">
                 {item.phraseId ? (
                   <Link className="btn btn-outline-primary btn-sm" to={`/guides/activity-phrasebook/english-table#${item.phraseId}`}>
-                    句庫卡片
+                    {t('studentFlow.phraseCard')}
                   </Link>
                 ) : null}
                 <Link className="btn btn-outline-primary btn-sm" to={practiceReplayHref(item)}>
-                  再練一次
+                  {t('studentFlow.practiceAgain')}
                 </Link>
               </div>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-muted small mb-0">還沒有留下練習句子。可以從預約裡的「會前練習」，或 English Table 主題頁先說一次。登入後的句子會留在這裡。</p>
+        <p className="text-muted small mb-0">{t('studentFlow.practiceEmpty')}</p>
       )}
     </section>
   );
@@ -137,7 +138,7 @@ function ActivityRecordList({ title, records, emptyText, t }) {
         {records.map((record) => (
           <li key={record.id} className="student-progress-activity-item">
             <div className="student-progress-activity-item__main">
-              <div className="fw-semibold">{record.eventName || '（活動名稱待補）'}</div>
+              <div className="fw-semibold">{record.eventName || t('studentFlow.eventNamePending')}</div>
               <div className="text-muted small">{formatEventWhen(record)}</div>
             </div>
             <ActivityStatusBadge status={record.attendanceStatus} t={t} />
@@ -218,7 +219,7 @@ export default function StudentProgressPage() {
         <div className="public-card">
           <p className="mb-3">{searchError}</p>
           <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => setReloadKey((n) => n + 1)}>
-            再試一次
+            {t('studentFlow.retry')}
           </button>
         </div>
       ) : null}
@@ -247,7 +248,9 @@ export default function StudentProgressPage() {
               <div className="student-progress-activity-grid mt-3">
                 <ActivityRecordList
                   title={t('page.studentProgressNextUpcoming')}
-                  records={activities?.nextUpcoming ? [activities.nextUpcoming] : []}
+                  records={Array.isArray(activities?.upcoming)
+                    ? activities.upcoming
+                    : (activities?.nextUpcoming ? [activities.nextUpcoming] : [])}
                   emptyText={t('page.studentProgressNoUpcoming')}
                   t={t}
                 />
@@ -266,7 +269,7 @@ export default function StudentProgressPage() {
               </div>
             </section>
 
-            {speakingPractice ? <SpeakingPracticeSection practice={speakingPractice} /> : null}
+            {speakingPractice ? <SpeakingPracticeSection practice={speakingPractice} t={t} /> : null}
 
             {passport?.hasRecord ? (
               <section className="student-progress-card public-card">
@@ -305,7 +308,7 @@ export default function StudentProgressPage() {
                   </li>
                 ))}
               </ul>
-              <p className="text-muted small mb-0">{progress.courses.disclaimer}</p>
+              <p className="text-muted small mb-0">{t('studentFlow.coursesDisclaimer')}</p>
             </section>
           ) : null}
 
@@ -320,7 +323,7 @@ export default function StudentProgressPage() {
                     {englishTests.map((row) => (
                       <li key={row.id} className="student-progress-meta-list__item">
                         <span className="fw-semibold">{row.semester || '—'}</span>
-                        <span>{ENGLISH_TEST_STATUS_LABELS[row.status] || row.status}</span>
+                        <span>{ENGLISH_TEST_STATUS_KEYS[row.status] ? t(ENGLISH_TEST_STATUS_KEYS[row.status]) : row.status}</span>
                         {row.examType ? <span className="text-muted small">{row.examType}</span> : null}
                       </li>
                     ))}
@@ -352,7 +355,7 @@ export default function StudentProgressPage() {
                     {bestepAttendance.map((row) => (
                       <li key={`${row.semester}-${row.examType}-${row.examDate}`} className="student-progress-meta-list__item">
                         <span className="fw-semibold">{row.semester}</span>
-                        <span>{formatBestepExamType(row.examType)}</span>
+                        <span>{formatBestepExamType(row.examType, t)}</span>
                         <span className="text-muted small">
                           {row.attended ? t('page.studentProgressBestepAttended') : t('page.studentProgressBestepAbsent')}
                         </span>
@@ -362,7 +365,7 @@ export default function StudentProgressPage() {
                 </div>
               ) : null}
 
-              <p className="text-muted small mb-0">{progress.exams.disclaimer}</p>
+              <p className="text-muted small mb-0">{t('studentFlow.examsDisclaimer')}</p>
             </section>
           ) : null}
 

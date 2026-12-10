@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useLanguage } from '../../context/LanguageContext';
 import {
   fetchMyStudentFeedback,
   fetchMyStudentFeedbackDetail,
@@ -6,11 +7,11 @@ import {
   STUDENT_FEEDBACK_SEEN_EVENT,
 } from '../../services/studentFeedbackApi';
 
-function formatWhen(value) {
+function formatWhen(value, lang) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('zh-TW', {
+  return new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'zh-TW', {
     timeZone: 'Asia/Taipei',
     year: 'numeric',
     month: '2-digit',
@@ -22,6 +23,7 @@ function formatWhen(value) {
 }
 
 export default function StudentFeedbackHistory() {
+  const { t, lang } = useLanguage();
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -38,19 +40,19 @@ export default function StudentFeedbackHistory() {
     try {
       const { ok, data } = await fetchMyStudentFeedback(page);
       if (!ok) {
-        setError(data?.message || '無法載入你的回報');
+        setError(data?.message || t('studentFlow.feedbackLoadFailed'));
         setItems([]);
         return;
       }
       setItems(Array.isArray(data?.items) ? data.items : []);
       setTotal(Number(data?.total) || 0);
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
       setItems([]);
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, t]);
 
   useEffect(() => {
     load();
@@ -69,7 +71,7 @@ export default function StudentFeedbackHistory() {
     try {
       const { ok, data } = await fetchMyStudentFeedbackDetail(id);
       if (!ok) {
-        setError(data?.message || '無法載入這筆回報');
+        setError(data?.message || t('studentFlow.feedbackItemFailed'));
         return;
       }
       setDetail(data?.item || null);
@@ -78,7 +80,7 @@ export default function StudentFeedbackHistory() {
       )));
       window.dispatchEvent(new Event(STUDENT_FEEDBACK_SEEN_EVENT));
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
     }
   };
 
@@ -90,14 +92,14 @@ export default function StudentFeedbackHistory() {
     try {
       const { ok, data } = await postMyStudentFeedbackMessage(openId, followUp);
       if (!ok) {
-        setError(data?.message || '送出失敗，請稍後再試');
+        setError(data?.message || t('studentFlow.feedbackSubmitFailed'));
         return;
       }
       setDetail(data?.item || null);
       setFollowUp('');
       load();
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
     } finally {
       setSending(false);
     }
@@ -108,31 +110,31 @@ export default function StudentFeedbackHistory() {
 
   return (
     <div className="student-feedback__history mt-4">
-      <h3 className="h6">我送出的</h3>
-      {loading ? <p className="text-muted small mb-0">載入中</p> : null}
+      <h3 className="h6">{t('studentFlow.feedbackHistoryTitle')}</h3>
+      {loading ? <p className="text-muted small mb-0">{t('studentFlow.feedbackLoading')}</p> : null}
       {error ? <p className="text-danger small" role="alert">{error}</p> : null}
-      {!loading && items.length === 0 ? <p className="text-muted small mb-0">你還沒有送出過問題或建議。</p> : null}
+      {!loading && items.length === 0 ? <p className="text-muted small mb-0">{t('studentFlow.feedbackEmpty')}</p> : null}
       <div className="student-feedback__thread">
         {items.map((item) => (
           <article key={item.id} className="student-feedback__case">
             <button type="button" className="student-feedback__case-toggle" onClick={() => openCase(item.id)}>
-              <span>{formatWhen(item.createdAt)}</span>
+              <span>{formatWhen(item.createdAt, lang)}</span>
               <span>{item.kindLabel}</span>
               <span>{item.statusLabel}</span>
-              {item.unread ? <span>有新回覆</span> : null}
+              {item.unread ? <span>{t('studentFlow.newReply')}</span> : null}
             </button>
-            <p className="small mb-0">{item.categoryLabel}{item.replyRequested ? '' : ' · 不要求個別回覆'}</p>
+            <p className="small mb-0">{item.categoryLabel}{item.replyRequested ? '' : t('studentFlow.feedbackNoIndividualReply')}</p>
             {openId === item.id && detail ? (
               <div className="mt-2">
                 <p className="mb-2" style={{ whiteSpace: 'pre-wrap' }}>{detail.message}</p>
                 {(detail.messages || []).map((entry) => (
                   <div key={entry.id} className="student-feedback__entry">
-                    <p className="small text-muted mb-1">{entry.authorLabel} · {formatWhen(entry.createdAt)}</p>
+                    <p className="small text-muted mb-1">{entry.authorLabel} · {formatWhen(entry.createdAt, lang)}</p>
                     <p className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>{entry.body}</p>
                   </div>
                 ))}
                 <form className="mt-3" onSubmit={sendFollowUp}>
-                  <label className="form-label" htmlFor={`student-feedback-follow-${item.id}`}>補充說明</label>
+                  <label className="form-label" htmlFor={`student-feedback-follow-${item.id}`}>{t('studentFlow.feedbackFollowLabel')}</label>
                   <textarea
                     id={`student-feedback-follow-${item.id}`}
                     className="form-control mb-2"
@@ -143,7 +145,7 @@ export default function StudentFeedbackHistory() {
                     required
                   />
                   <button className="btn btn-outline-primary btn-sm" type="submit" disabled={sending}>
-                    {sending ? '送出中…' : '補充'}
+                    {sending ? t('studentFlow.feedbackSending') : t('studentFlow.feedbackFollow')}
                   </button>
                 </form>
               </div>
@@ -153,9 +155,9 @@ export default function StudentFeedbackHistory() {
       </div>
       {pages > 1 ? (
         <div className="d-flex gap-2 mt-3">
-          <button className="btn btn-outline-secondary btn-sm" type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>上一頁</button>
+          <button className="btn btn-outline-secondary btn-sm" type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>{t('studentFlow.feedbackPrev')}</button>
           <span className="small align-self-center">{page} / {pages}</span>
-          <button className="btn btn-outline-secondary btn-sm" type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>下一頁</button>
+          <button className="btn btn-outline-secondary btn-sm" type="button" disabled={page >= pages} onClick={() => setPage((value) => value + 1)}>{t('studentFlow.feedbackNext')}</button>
         </div>
       ) : null}
     </div>

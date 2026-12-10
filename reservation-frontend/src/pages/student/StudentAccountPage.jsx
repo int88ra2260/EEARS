@@ -16,6 +16,7 @@ import { fetchMyStudentFeedbackAttention, STUDENT_FEEDBACK_SEEN_EVENT } from '..
 import { fetchMyRewardAccounts } from '../../services/learningPartnerRewardAccountApi';
 import useCampusSso from '../../hooks/useCampusSso';
 import useStudentSession from '../../hooks/useStudentSession';
+import { useLanguage } from '../../context/LanguageContext';
 import { safeStudentNext } from '../../utils/studentSession';
 import '../../components/student/StudentRecordShell.css';
 
@@ -119,44 +120,80 @@ function AppIcon({ name }) {
   );
 }
 
-const BOOKING_SHORTCUT = {
-  to: '/events',
-  title: '預約場次（預約活動）',
-  short: '預約場次',
-  detail: '選擇開放中的場次完成預約',
-  icon: 'calendar',
-  primary: true,
-};
-
-const BASE_SHORTCUTS = [
-  { to: '/my-reservations', title: '我的預約', short: '我的預約', detail: '查看、取消即將參加的活動', icon: 'list' },
-  { to: '/student/progress', title: '我的紀錄', short: '我的紀錄', detail: '出席與學習紀錄', icon: 'chart' },
-  { to: '/student/speaking-portfolio', title: '口說紀錄', short: '口說紀錄', detail: '口說練習與回饋', icon: 'mic' },
-  { to: '/student/class-credit-allocation', title: '課堂加分', short: '課堂加分', detail: '課堂加分配置', icon: 'award' },
-  { to: '/student/english-learning-passport', title: '英語實踐歷程檔案', short: '護照', detail: '申請與通知使用這個帳號信箱', icon: 'book' },
-];
-
-const ENGLISH_TEST_SHORTCUTS = {
-  register: {
-    to: '/register/english-test',
-    title: '培力英檢報名',
-    short: '培力報名',
-    detail: '現在開放報名。用登入身分帶入可填欄位',
-    icon: 'edit',
-  },
-  edit: {
-    to: '/register/english-test',
-    title: '培力英檢資料修正',
-    short: '資料修正',
-    detail: '報名已關閉。可以查詢或修正已送出的資料',
-    icon: 'edit',
-  },
-};
+function accountShortcuts(t) {
+  return {
+    booking: {
+      to: '/events',
+      title: t('studentFlow.shortcutBookTitle'),
+      short: t('studentFlow.shortcutBookShort'),
+      detail: t('studentFlow.shortcutBookDetail'),
+      icon: 'calendar',
+      primary: true,
+    },
+    reservations: {
+      to: '/my-reservations',
+      title: t('studentFlow.shortcutReservationsTitle'),
+      short: t('studentFlow.shortcutReservationsShort'),
+      detail: t('studentFlow.shortcutReservationsDetail'),
+      icon: 'list',
+    },
+    record: {
+      to: '/student/progress',
+      title: t('studentFlow.shortcutRecordTitle'),
+      short: t('studentFlow.shortcutRecordShort'),
+      detail: t('studentFlow.shortcutRecordDetail'),
+      icon: 'chart',
+    },
+    proficiency: {
+      to: '/student/proficiency-survey',
+      title: t('studentFlow.shortcutProficiencyTitle'),
+      short: t('studentFlow.shortcutProficiencyShort'),
+      detail: t('studentFlow.shortcutProficiencyDetail'),
+      icon: 'edit',
+    },
+    speaking: {
+      to: '/student/speaking-portfolio',
+      title: t('studentFlow.shortcutSpeakingTitle'),
+      short: t('studentFlow.shortcutSpeakingShort'),
+      detail: t('studentFlow.shortcutSpeakingDetail'),
+      icon: 'mic',
+    },
+    credit: {
+      to: '/student/class-credit-allocation',
+      title: t('studentFlow.shortcutCreditTitle'),
+      short: t('studentFlow.shortcutCreditShort'),
+      detail: t('studentFlow.shortcutCreditDetail'),
+      icon: 'award',
+    },
+    passport: {
+      to: '/student/english-learning-passport',
+      title: t('studentFlow.shortcutPassportTitle'),
+      short: t('studentFlow.shortcutPassportShort'),
+      detail: t('studentFlow.shortcutPassportDetail'),
+      icon: 'book',
+    },
+    bestepRegister: {
+      to: '/register/english-test',
+      title: t('studentFlow.shortcutBestepRegisterTitle'),
+      short: t('studentFlow.shortcutBestepRegisterShort'),
+      detail: t('studentFlow.shortcutBestepRegisterDetail'),
+      icon: 'edit',
+    },
+    bestepEdit: {
+      to: '/register/english-test',
+      title: t('studentFlow.shortcutBestepEditTitle'),
+      short: t('studentFlow.shortcutBestepEditShort'),
+      detail: t('studentFlow.shortcutBestepEditDetail'),
+      icon: 'edit',
+    },
+  };
+}
 
 export default function StudentAccountPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const session = useStudentSession();
+  const { t } = useLanguage();
   const student = session?.student;
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -172,7 +209,8 @@ export default function StudentAccountPage() {
   const [emailNotice, setEmailNotice] = useState('');
   const [emailSubmitting, setEmailSubmitting] = useState(false);
   const [englishTestMode, setEnglishTestMode] = useState('hidden');
-  const [surveyDetail, setSurveyDetail] = useState('查詢本學期是否已填');
+  const [surveyKind, setSurveyKind] = useState('lookup');
+  const [surveyNames, setSurveyNames] = useState('');
   const [openPanel, setOpenPanel] = useState(null);
   const [feedbackAttention, setFeedbackAttention] = useState(0);
   const [rewardAccountShortcut, setRewardAccountShortcut] = useState(null);
@@ -237,21 +275,25 @@ export default function StudentAccountPage() {
         if (cancelled) return;
         const surveys = data.surveys || [];
         if (!surveys.length) {
-          setSurveyDetail('目前沒有開放中的問卷');
+          setSurveyKind('none');
+          setSurveyNames('');
           return;
         }
         const pending = surveys.filter((item) => item.bookingSurveyRequired && !item.filled);
         if (!pending.length) {
           const stillOpen = surveys.some((item) => !item.filled);
-          setSurveyDetail(stillOpen
-            ? '還沒簽到參加過的話，再次預約前不用填問卷'
-            : '本學期都已填');
+          setSurveyKind(stillOpen ? 'notRequired' : 'filled');
+          setSurveyNames('');
           return;
         }
-        setSurveyDetail(`再次預約前需填：${pending.map((item) => item.surveyName).join('、')}`);
+        setSurveyKind('pending');
+        setSurveyNames(pending.map((item) => item.surveyName).join('、'));
       })
       .catch(() => {
-        if (!cancelled) setSurveyDetail('查看本學期問卷與填寫狀態');
+        if (!cancelled) {
+          setSurveyKind('fallback');
+          setSurveyNames('');
+        }
       });
     return () => {
       cancelled = true;
@@ -278,13 +320,7 @@ export default function StudentAccountPage() {
           to: actionable.length === 1
             ? `/student/learning-partner/reward-account?id=${first.id}`
             : '/student/learning-partner/reward-account',
-          title: '獲獎帳戶填寫',
-          short: '獲獎帳戶',
-          detail: pendingCount > 0
-            ? `尚有 ${pendingCount} 筆待填寫（截止前請完成）`
-            : '可查看或修正已送出的帳戶資料',
-          icon: 'award',
-          showDot: pendingCount > 0,
+          pendingCount,
         });
       })
       .catch(() => {
@@ -295,19 +331,45 @@ export default function StudentAccountPage() {
     };
   }, [student?.emailVerifiedAt]);
 
+  const links = accountShortcuts(t);
+  const surveyDetail = surveyKind === 'none'
+    ? t('studentFlow.surveyNone')
+    : surveyKind === 'notRequired'
+      ? t('studentFlow.surveyNotRequiredYet')
+      : surveyKind === 'filled'
+        ? t('studentFlow.surveyAllFilled')
+        : surveyKind === 'pending'
+          ? t('studentFlow.surveyPending', { names: surveyNames })
+          : surveyKind === 'fallback'
+            ? t('studentFlow.surveyFallback')
+            : t('studentFlow.surveyLookup');
+  const rewardShortcut = rewardAccountShortcut ? {
+    to: rewardAccountShortcut.to,
+    title: t('studentFlow.shortcutRewardTitle'),
+    short: t('studentFlow.shortcutRewardShort'),
+    detail: rewardAccountShortcut.pendingCount > 0
+      ? t('studentFlow.shortcutRewardPending', { count: rewardAccountShortcut.pendingCount })
+      : t('studentFlow.shortcutRewardSubmitted'),
+    icon: 'award',
+    showDot: rewardAccountShortcut.pendingCount > 0,
+  } : null;
   const shortcuts = [
-    BOOKING_SHORTCUT,
+    links.booking,
     {
       to: '/survey/choice',
-      title: '本學期問卷',
-      short: '本學期問卷',
+      title: t('studentFlow.shortcutSurveyTitle'),
+      short: t('studentFlow.shortcutSurveyShort'),
       detail: surveyDetail,
       icon: 'survey',
     },
-    ...BASE_SHORTCUTS.slice(0, 4),
-    ...(englishTestMode === 'hidden' ? [] : [ENGLISH_TEST_SHORTCUTS[englishTestMode]]),
-    ...(rewardAccountShortcut ? [rewardAccountShortcut] : []),
-    BASE_SHORTCUTS[4],
+    links.reservations,
+    links.record,
+    links.proficiency,
+    links.speaking,
+    links.credit,
+    ...(englishTestMode === 'hidden' ? [] : [englishTestMode === 'edit' ? links.bestepEdit : links.bestepRegister]),
+    ...(rewardShortcut ? [rewardShortcut] : []),
+    links.passport,
   ];
 
   const togglePanel = (panel) => {
@@ -325,7 +387,7 @@ export default function StudentAccountPage() {
         emailVerificationToken,
       });
       if (!ok || !data?.token || !data?.student) {
-        setEmailError(data?.message || '無法更新信箱');
+        setEmailError(data?.message || t('studentFlow.emailUpdateFailed'));
         return;
       }
       saveStudentSession({ token: data.token, student: data.student });
@@ -335,14 +397,14 @@ export default function StudentAccountPage() {
       setEditingEmail(false);
       const wasActivation = !student.emailVerifiedAt;
       setEmailNotice(wasActivation
-        ? '信箱已確認，帳號已啟動。之後的通知會寄到這個信箱。'
-        : '收信信箱已更新。之後的通知會寄到這個信箱。');
+        ? t('studentFlow.emailActivated')
+        : t('studentFlow.emailUpdated'));
       if (wasActivation) {
         const next = safeStudentNext(params.get('next') || '');
         if (next && next !== '/student/account') navigate(next);
       }
     } catch {
-      setEmailError('與伺服器連線發生錯誤');
+      setEmailError(t('studentFlow.connectionError'));
     } finally {
       setEmailSubmitting(false);
     }
@@ -359,12 +421,12 @@ export default function StudentAccountPage() {
         newPasswordConfirm,
       });
       if (!ok) {
-        setError(data?.message || '無法更新密碼');
+        setError(data?.message || t('studentFlow.passwordUpdateFailed'));
         return;
       }
       navigate('/student/login?notice=password-updated&next=%2Fstudent%2Faccount', { replace: true });
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
     } finally {
       setSubmitting(false);
     }
@@ -385,11 +447,11 @@ export default function StudentAccountPage() {
 
       {needsActivation ? (
         <p className="student-account__section text-muted small mb-3" role="status">
-          帳號還沒啟動。單一入口帶入的信箱不一定是你平常會看的信箱。請確認或改成你會收的信箱，再到信箱收驗證碼。啟動前不能預約、查看個人紀錄，也不能送出問題或建議。
+          {t('studentFlow.activationLead')}
         </p>
       ) : null}
 
-      <nav className="student-account__launcher" aria-label="帳號功能">
+      <nav className="student-account__launcher" aria-label={t('studentFlow.launcherAria')}>
         {needsActivation ? null : shortcuts.map((item) => (
           <Link
             key={item.to}
@@ -399,7 +461,7 @@ export default function StudentAccountPage() {
           >
             <span className="student-account__app-icon">
               <AppIcon name={item.icon} />
-              {(item.showDot || (item.to === '/survey/choice' && surveyDetail.startsWith('再次預約前需填'))) ? (
+              {(item.showDot || (item.to === '/survey/choice' && surveyKind === 'pending')) ? (
                 <span className="student-account__app-dot" aria-hidden="true" />
               ) : null}
             </span>
@@ -415,7 +477,7 @@ export default function StudentAccountPage() {
           <span className="student-account__app-icon">
             <AppIcon name="mail" />
           </span>
-          <span className="student-account__app-label">通知信箱</span>
+          <span className="student-account__app-label">{t('studentFlow.notifyEmail')}</span>
         </button>
         <button
           type="button"
@@ -426,7 +488,7 @@ export default function StudentAccountPage() {
           <span className="student-account__app-icon">
             <AppIcon name="key" />
           </span>
-          <span className="student-account__app-label">登入方式</span>
+          <span className="student-account__app-label">{t('studentFlow.loginMethod')}</span>
         </button>
         <button
           type="button"
@@ -438,26 +500,26 @@ export default function StudentAccountPage() {
             <AppIcon name="feedback" />
             {feedbackAttention > 0 ? <span className="student-account__app-dot" aria-hidden="true" /> : null}
           </span>
-          <span className="student-account__app-label">遇到問題</span>
-          {feedbackAttention > 0 ? <span className="visually-hidden">有新回覆</span> : null}
+          <span className="student-account__app-label">{t('studentFlow.feedback')}</span>
+          {feedbackAttention > 0 ? <span className="visually-hidden">{t('studentFlow.newReply')}</span> : null}
         </button>
       </nav>
 
       {needsActivation || openPanel === 'email' ? (
       <section className="student-account__section" id="student-account-email">
-        <h2 className="h6">{needsActivation ? '啟動帳號' : '通知信箱'}</h2>
+        <h2 className="h6">{needsActivation ? t('studentFlow.emailSectionActivate') : t('studentFlow.notifyEmail')}</h2>
         <p className="text-muted small mb-2">
           {needsActivation
-            ? '驗證碼會寄到下面這個信箱。若這不是你平常使用的信箱，先改成你會看的再寄出。'
+            ? t('studentFlow.emailLeadActivate')
             : campusSso
-              ? '預約、培力與歷程檔案的通知寄到這個信箱。它可以和單一入口的信箱不同。'
-              : '預約、培力與歷程檔案的通知寄到這個信箱。'}
+              ? t('studentFlow.emailLeadSso')
+              : t('studentFlow.emailLeadLocal')}
         </p>
         {emailNotice ? <p className="text-success small">{emailNotice}</p> : null}
         {needsActivation || editingEmail ? (
           <form onSubmit={handleEmailSubmit}>
             <label className="form-label" htmlFor="student-mailbox">
-              {needsActivation ? '收信信箱' : '新的信箱'}
+              {needsActivation ? t('studentFlow.mailboxLabelActivate') : t('studentFlow.mailboxLabelNew')}
             </label>
             <input
               id="student-mailbox"
@@ -474,9 +536,9 @@ export default function StudentAccountPage() {
               emailVerificationToken={emailVerificationToken}
               verifiedEmail={verifiedEmail}
               hint={needsActivation
-                ? '驗證碼約 10 分鐘內有效。確認後即可按「啟動帳號」。'
-                : '驗證碼約 10 分鐘內有效。確認後才會更新收信信箱。'}
-              verifiedMessage={needsActivation ? '信箱已驗證，可以啟動帳號' : '信箱已驗證，可以更新收信信箱'}
+                ? t('studentFlow.emailHintActivate')
+                : t('studentFlow.emailHintUpdate')}
+              verifiedMessage={needsActivation ? t('studentFlow.emailVerifiedActivate') : t('studentFlow.emailVerifiedUpdate')}
               onVerified={({ token, verifiedEmail: nextEmail }) => {
                 setEmailVerificationToken(token || '');
                 setVerifiedEmail(nextEmail || '');
@@ -488,7 +550,7 @@ export default function StudentAccountPage() {
                 type="submit"
                 disabled={emailSubmitting || !emailVerificationToken || verifiedEmail !== mailbox.trim().toLowerCase()}
               >
-                {emailSubmitting ? '確認中…' : (needsActivation ? '啟動帳號' : '更新收信信箱')}
+                {emailSubmitting ? t('studentFlow.confirming') : (needsActivation ? t('studentFlow.activateAccount') : t('studentFlow.updateMailbox'))}
               </button>
               {needsActivation ? null : (
                 <button
@@ -500,7 +562,7 @@ export default function StudentAccountPage() {
                     setEmailError('');
                   }}
                 >
-                  取消
+                  {t('studentFlow.cancel')}
                 </button>
               )}
             </div>
@@ -508,7 +570,7 @@ export default function StudentAccountPage() {
           </form>
         ) : (
           <button className="btn btn-outline-primary" type="button" onClick={() => setEditingEmail(true)}>
-            更換收信信箱
+            {t('studentFlow.changeMailbox')}
           </button>
         )}
       </section>
@@ -516,30 +578,30 @@ export default function StudentAccountPage() {
 
       {openPanel === 'login' ? (
       <section className="student-account__section" id="student-account-login">
-        <h2 className="h6">登入方式</h2>
+        <h2 className="h6">{t('studentFlow.loginMethod')}</h2>
         {campusSso ? (
           <>
-            <p className="text-muted small">登入密碼是中山單一入口的密碼。學號與姓名也來自單一入口。</p>
-            <a className="btn btn-outline-primary" href="https://sso.nsysu.edu.tw">到單一入口改密碼</a>
+            <p className="text-muted small">{t('studentFlow.loginMethodLeadSso')}</p>
+            <a className="btn btn-outline-primary" href="https://sso.nsysu.edu.tw">{t('studentFlow.goSsoPassword')}</a>
           </>
         ) : (
           <>
-            <p className="text-muted small">更新後會登出，請用新密碼重新登入。</p>
+            <p className="text-muted small">{t('studentFlow.loginMethodLeadLocal')}</p>
             <form onSubmit={handleSubmit}>
               <div className="mb-3">
-                <label className="form-label" htmlFor="student-current-password">目前密碼</label>
+                <label className="form-label" htmlFor="student-current-password">{t('studentFlow.currentPassword')}</label>
                 <input id="student-current-password" className="form-control" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" required />
               </div>
               <div className="mb-3">
-                <label className="form-label" htmlFor="student-new-password">新密碼</label>
+                <label className="form-label" htmlFor="student-new-password">{t('studentFlow.newPassword')}</label>
                 <input id="student-new-password" className="form-control" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" required />
               </div>
               <div className="mb-3">
-                <label className="form-label" htmlFor="student-new-password-2">再輸入一次新密碼</label>
+                <label className="form-label" htmlFor="student-new-password-2">{t('studentFlow.passwordAgain')}</label>
                 <input id="student-new-password-2" className="form-control" type="password" value={newPasswordConfirm} onChange={(e) => setNewPasswordConfirm(e.target.value)} autoComplete="new-password" required />
               </div>
               <button className="btn btn-primary" type="submit" disabled={submitting}>
-                {submitting ? '更新中…' : '更新密碼'}
+                {submitting ? t('studentFlow.updating') : t('studentFlow.updatePassword')}
               </button>
             </form>
             {error ? <p className="text-danger mt-3 mb-0">{error}</p> : null}

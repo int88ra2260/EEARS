@@ -29,30 +29,34 @@ export default function ReservationResultCard({
   const eventStart = dayjs(`${record.date}T${record.startTime}`);
   const twoHoursBefore = eventStart.subtract(RESERVATION_CUTOFF_HOURS, 'hour');
   const isThisCanceling = cancelingReservationId === record.id;
-  const bookingId = formatBookingCode(record.bookingCode, record.reservationId || record.id);
+  const bookingIdRaw = formatBookingCode(record.bookingCode, record.reservationId || record.id);
+  const bookingMissing = bookingIdRaw === '（未提供）';
+  const bookingId = bookingMissing ? t('studentFlow.notProvided') : bookingIdRaw;
   const timing = reservationTiming(record);
   const ended = timing === 'ended';
-  const canShowQr = !ended && bookingId !== '（未提供）';
+  const canShowQr = !ended && !bookingMissing;
   const createdAtRaw = record.createdAt || record.timestamp || null;
-  const createdAtLabel = createdAtRaw ? dayjs(createdAtRaw).format('YYYY/MM/DD HH:mm') : '（未提供）';
+  const createdAtLabel = createdAtRaw
+    ? dayjs(createdAtRaw).format('YYYY/MM/DD HH:mm')
+    : t('studentFlow.notProvided');
   const statusHelper = canCancel
-    ? '可取消：尚在取消期限內。登入後即可取消，不必輸入驗證碼。'
+    ? t('studentFlow.cancelHelper')
     : timing === 'in_progress'
-      ? '活動進行中，仍可出示簽到 QR。已過取消期限。'
-      : '已過取消期限，活動開始前仍可出示簽到 QR。';
+      ? t('studentFlow.inProgressHelper')
+      : t('studentFlow.upcomingHelper');
 
   if (ended) {
     return (
       <div className="reservation-result-card reservation-result-card--ended">
         <div className="reservation-result-card-main">
           <div className="reservation-result-card-badges">
-            <StatusBadge variant="neutral" className="status-badge--ended">已結束</StatusBadge>
+            <StatusBadge variant="neutral" className="status-badge--ended">{t('studentFlow.ended')}</StatusBadge>
           </div>
           <div className="reservation-result-card-event">{record.eventName}</div>
           <div className="reservation-result-card-meta">
             <span>{record.date}</span>
             <span>{record.startTime} – {record.endTime}</span>
-            <span>預約編號：{bookingId}</span>
+            <span>{t('studentFlow.bookingCode', { code: bookingId })}</span>
           </div>
         </div>
       </div>
@@ -68,18 +72,18 @@ export default function ReservationResultCard({
           ) : canCancel ? (
             <StatusBadge variant="success">{t('page.reservationBadgeCancelable')}</StatusBadge>
           ) : timing === 'in_progress' ? (
-            <StatusBadge variant="info">進行中</StatusBadge>
+            <StatusBadge variant="info">{t('studentFlow.inProgress')}</StatusBadge>
           ) : (
-            <StatusBadge variant="warning">即將開始</StatusBadge>
+            <StatusBadge variant="warning">{t('studentFlow.startingSoon')}</StatusBadge>
           )}
         </div>
         <div className="reservation-result-card-event">{record.eventName}</div>
         <div className="reservation-result-card-meta">
-          <span>預約編號：{bookingId}</span>
-          <span>建立時間：{createdAtLabel}</span>
+          <span>{t('studentFlow.bookingCode', { code: bookingId })}</span>
+          <span>{t('studentFlow.createdAt', { time: createdAtLabel })}</span>
           <span>{record.date}</span>
           <span>{record.startTime} – {record.endTime}</span>
-          <span>地點：{record.location || '地點待公告'}</span>
+          <span>{t('studentFlow.location', { place: record.location || t('studentFlow.locationPending') })}</span>
         </div>
         <div className="text-muted small mt-1">{statusHelper}</div>
         {isEnglishTableEventType(record.eventType) ? (
@@ -102,7 +106,7 @@ export default function ReservationResultCard({
             size="sm"
             onClick={() => setQrOpen(true)}
           >
-            出示簽到 QR
+            {t('studentFlow.showQr')}
           </Button>
         ) : null}
         {canCancel ? (
@@ -113,7 +117,7 @@ export default function ReservationResultCard({
               onClick={() => onConfirmCancel(record.id)}
               disabled={cancelLoading && isThisCanceling}
             >
-              {cancelLoading && isThisCanceling ? '處理中...' : t('page.reservationCancelBtn')}
+              {cancelLoading && isThisCanceling ? t('studentFlow.processing') : t('page.reservationCancelBtn')}
             </button>
             {isThisCanceling && cancelError ? (
               <div className="alert alert-danger py-2 mt-2" role="alert">
@@ -135,7 +139,7 @@ export default function ReservationResultCard({
           contentClassName="reservation-checkin-qr-modal"
         >
           <Modal.Header closeButton>
-            <Modal.Title>現場簽到 QR</Modal.Title>
+            <Modal.Title>{t('studentFlow.qrTitle')}</Modal.Title>
           </Modal.Header>
           <Modal.Body className="text-center">
             <div className="fw-semibold">{record.eventName}</div>
@@ -143,16 +147,16 @@ export default function ReservationResultCard({
               {record.date}　{record.startTime} – {record.endTime}
             </div>
             <div className="mb-2">
-              簽到碼：<strong>{bookingId}</strong>
+              {t('studentFlow.checkinCode')} <strong>{bookingId}</strong>
             </div>
             {qrOpen ? (
               <CheckinQrCanvas value={bookingId} size={260} className="reservation-checkin-qr" />
             ) : null}
-            <div className="small text-muted mt-2">活動現場請出示此 QR 或簽到碼。請先確認上方場次與要參加的活動相同。</div>
+            <div className="small text-muted mt-2">{t('studentFlow.qrHint')}</div>
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" onClick={() => setQrOpen(false)}>
-              關閉
+              {t('studentFlow.close')}
             </Button>
           </Modal.Footer>
         </Modal>

@@ -6,6 +6,7 @@ import {
 } from '../../services/studentAuthApi';
 import useCampusSso from '../../hooks/useCampusSso';
 import { clearStudentSession, DEFAULT_STUDENT_NEXT, safeStudentNext } from '../../utils/studentSession';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function StudentForgotPasswordPage() {
   const navigate = useNavigate();
@@ -22,6 +23,7 @@ export default function StudentForgotPasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [cooldownSec, setCooldownSec] = useState(0);
   const campusSso = useCampusSso();
+  const { t } = useLanguage();
 
   useEffect(() => {
     if (cooldownSec <= 0) return undefined;
@@ -37,15 +39,15 @@ export default function StudentForgotPasswordPage() {
     try {
       const { ok, data } = await sendStudentPasswordReset(studentId.trim());
       if (!ok) {
-        setError(data?.message || '無法寄送驗證碼');
+        setError(data?.message || t('studentFlow.sendCodeFailed'));
         return;
       }
       setSent(true);
       setCode('');
-      setMessage(data?.message || '若此學號已有可登入的帳號，驗證碼已寄到註冊信箱。');
+      setMessage(data?.message || t('studentFlow.resetCodeSent'));
       setCooldownSec(60);
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
     } finally {
       setSending(false);
     }
@@ -63,13 +65,13 @@ export default function StudentForgotPasswordPage() {
         newPasswordConfirm,
       });
       if (!ok) {
-        setError(data?.message || '無法更新密碼');
+        setError(data?.message || t('studentFlow.passwordUpdateFailed'));
         return;
       }
       clearStudentSession();
       navigate(`/student/login?notice=password-reset&next=${encodeURIComponent(next)}`, { replace: true });
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
     } finally {
       setSubmitting(false);
     }
@@ -79,11 +81,11 @@ export default function StudentForgotPasswordPage() {
     return (
       <div className="d-flex justify-content-center">
         <div className="card p-4" style={{ width: '100%', maxWidth: 440 }}>
-          <h1 className="h4 mb-2">忘記密碼</h1>
-          <p className="text-muted small">登入密碼就是中山單一入口的密碼，不是以前在這個網站自設的密碼。請到單一入口重設，再回到這裡登入。</p>
-          <a className="btn btn-primary" href="https://sso.nsysu.edu.tw">前往單一入口</a>
+          <h1 className="h4 mb-2">{t('studentFlow.forgotTitle')}</h1>
+          <p className="text-muted small">{t('studentFlow.forgotSsoLead')}</p>
+          <a className="btn btn-primary" href="https://sso.nsysu.edu.tw">{t('studentFlow.goSso')}</a>
           <p className="small mt-3 mb-0">
-            <Link to={`/student/login?next=${encodeURIComponent(next)}`}>返回登入</Link>
+            <Link to={`/student/login?next=${encodeURIComponent(next)}`}>{t('studentFlow.backToLogin')}</Link>
           </p>
         </div>
       </div>
@@ -93,13 +95,11 @@ export default function StudentForgotPasswordPage() {
   return (
     <div className="d-flex justify-content-center">
       <div className="card p-4" style={{ width: '100%', maxWidth: 440 }}>
-        <h1 className="h4 mb-2">忘記密碼</h1>
-        <p className="text-muted small">
-          輸入學號後，驗證碼會寄到註冊時的信箱。尚未核准的申請不會收到信；若還在確認中且忘記當初的密碼，請重新建立帳號。
-        </p>
+        <h1 className="h4 mb-2">{t('studentFlow.forgotTitle')}</h1>
+        <p className="text-muted small">{t('studentFlow.forgotLead')}</p>
         <form onSubmit={handleSend}>
           <div className="mb-3">
-            <label className="form-label" htmlFor="student-reset-id">學號</label>
+            <label className="form-label" htmlFor="student-reset-id">{t('studentFlow.studentId')}</label>
             <input
               id="student-reset-id"
               className="form-control"
@@ -114,13 +114,13 @@ export default function StudentForgotPasswordPage() {
             />
           </div>
           <button className="btn btn-outline-primary" type="submit" disabled={sending || cooldownSec > 0}>
-            {sending ? '寄送中…' : cooldownSec > 0 ? `重新寄送（${cooldownSec} 秒）` : sent ? '重新寄送驗證碼' : '寄送驗證碼'}
+            {sending ? t('studentFlow.sending') : cooldownSec > 0 ? t('studentFlow.resendIn', { seconds: cooldownSec }) : sent ? t('studentFlow.resendCode') : t('studentFlow.sendCode')}
           </button>
         </form>
         {sent ? (
           <form className="mt-4" onSubmit={handleConfirm}>
             <div className="mb-3">
-              <label className="form-label" htmlFor="student-reset-code">驗證碼</label>
+              <label className="form-label" htmlFor="student-reset-code">{t('studentFlow.verificationCode')}</label>
               <input
                 id="student-reset-code"
                 className="form-control"
@@ -133,7 +133,7 @@ export default function StudentForgotPasswordPage() {
               />
             </div>
             <div className="mb-3">
-              <label className="form-label" htmlFor="student-reset-password">新密碼</label>
+              <label className="form-label" htmlFor="student-reset-password">{t('studentFlow.newPassword')}</label>
               <input
                 id="student-reset-password"
                 className="form-control"
@@ -143,10 +143,10 @@ export default function StudentForgotPasswordPage() {
                 onChange={(event) => setNewPassword(event.target.value)}
                 required
               />
-              <p className="form-text mb-0">8 到 72 個字元，且不能與學號或信箱相同。</p>
+              <p className="form-text mb-0">{t('studentFlow.passwordRule')}</p>
             </div>
             <div className="mb-3">
-              <label className="form-label" htmlFor="student-reset-password-2">再輸入一次新密碼</label>
+              <label className="form-label" htmlFor="student-reset-password-2">{t('studentFlow.passwordAgain')}</label>
               <input
                 id="student-reset-password-2"
                 className="form-control"
@@ -158,14 +158,14 @@ export default function StudentForgotPasswordPage() {
               />
             </div>
             <button className="btn btn-primary" type="submit" disabled={submitting || code.length !== 6}>
-              {submitting ? '更新中…' : '更新密碼'}
+              {submitting ? t('studentFlow.updating') : t('studentFlow.updatePassword')}
             </button>
           </form>
         ) : null}
         {message ? <p className="text-success small mt-3 mb-0">{message}</p> : null}
         {error ? <p className="text-danger small mt-3 mb-0">{error}</p> : null}
         <p className="small mt-3 mb-0">
-          <Link to={`/student/login?next=${encodeURIComponent(next)}`}>回到登入</Link>
+          <Link to={`/student/login?next=${encodeURIComponent(next)}`}>{t('studentFlow.backToLogin')}</Link>
         </p>
       </div>
     </div>

@@ -1,20 +1,20 @@
 import React, { useState } from 'react';
 import { submitStudentFeedback } from '../../services/studentFeedbackApi';
+import { useLanguage } from '../../context/LanguageContext';
 import StudentFeedbackHistory from './StudentFeedbackHistory';
 
 const CATEGORIES = [
-  { id: 'reservation', label: '預約或取消' },
-  { id: 'survey', label: '問卷' },
-  { id: 'account', label: '帳號或信箱' },
-  { id: 'english_test', label: '培力報名' },
-  { id: 'learning_journey', label: '學習歷程' },
-  { id: 'display', label: '介面顯示' },
-  { id: 'other', label: '其他' },
+  { id: 'reservation', label: 'studentFlow.feedbackCatReservation' },
+  { id: 'survey', label: 'studentFlow.feedbackCatSurvey' },
+  { id: 'account', label: 'studentFlow.feedbackCatAccount' },
+  { id: 'english_test', label: 'studentFlow.feedbackCatEnglishTest' },
+  { id: 'learning_journey', label: 'studentFlow.feedbackCatJourney' },
+  { id: 'display', label: 'studentFlow.feedbackCatDisplay' },
+  { id: 'other', label: 'studentFlow.feedbackCatOther' },
 ];
 
-const CONTACT_NOTE = '上班時間（週一至週五 09:00–17:00）也可打 07-5252000 分機 5808／5876。急件請直接打電話。';
-
 export default function StudentFeedbackPanel({ student, activated }) {
+  const { t } = useLanguage();
   const [kind, setKind] = useState('problem');
   const [category, setCategory] = useState('reservation');
   const [message, setMessage] = useState('');
@@ -37,14 +37,14 @@ export default function StudentFeedbackPanel({ student, activated }) {
         replyRequested: kind === 'problem' ? replyRequested : false,
       });
       if (!ok) {
-        setError(data?.message || '送出失敗，請稍後再試');
+        setError(data?.message || t('studentFlow.feedbackSubmitFailed'));
         return;
       }
-      setReceipt(data?.message || '已送到中心。');
+      setReceipt(data?.message || t('studentFlow.feedbackSent'));
       setMessage('');
       setRevision((value) => value + 1);
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
     } finally {
       setSubmitting(false);
     }
@@ -52,30 +52,31 @@ export default function StudentFeedbackPanel({ student, activated }) {
 
   return (
     <section className="student-account__section" id="student-account-feedback" aria-labelledby="student-feedback-title">
-      <h2 className="h6" id="student-feedback-title">遇到問題</h2>
+      <h2 className="h6" id="student-feedback-title">{t('studentFlow.feedbackTitle')}</h2>
       {activated ? (
         <>
           <p className="text-muted small mb-2">
-            問題和建議都會送到英語中心，只給中心看，不會公開給其他學生。
-            {CONTACT_NOTE}
+            {t('studentFlow.feedbackLead')}
+            {' '}
+            {t('studentFlow.feedbackContact')}
           </p>
           <dl className="student-feedback__identity small mb-3">
             <div>
-              <dt>學號</dt>
+              <dt>{t('studentFlow.studentId')}</dt>
               <dd>{student.studentId}</dd>
             </div>
             <div>
-              <dt>姓名</dt>
+              <dt>{t('studentFlow.name')}</dt>
               <dd>{student.name}</dd>
             </div>
             <div>
-              <dt>信箱</dt>
+              <dt>{t('studentFlow.emailLabel')}</dt>
               <dd>{student.email}</dd>
             </div>
           </dl>
           <form onSubmit={handleSubmit}>
             <fieldset className="mb-3">
-              <legend className="form-label mb-2">類型</legend>
+              <legend className="form-label mb-2">{t('studentFlow.feedbackKind')}</legend>
               <div className="student-feedback__kinds">
                 <label className="form-check-label">
                   <input
@@ -86,7 +87,7 @@ export default function StudentFeedbackPanel({ student, activated }) {
                     checked={kind === 'problem'}
                     onChange={() => setKind('problem')}
                   />
-                  問題回報
+                  {t('studentFlow.feedbackProblem')}
                 </label>
                 <label className="form-check-label">
                   <input
@@ -97,13 +98,13 @@ export default function StudentFeedbackPanel({ student, activated }) {
                     checked={kind === 'wish'}
                     onChange={() => setKind('wish')}
                   />
-                  建議／許願
+                  {t('studentFlow.feedbackWish')}
                 </label>
               </div>
             </fieldset>
             <div className="mb-3">
               <label className="form-label" htmlFor="student-feedback-category">
-                {kind === 'wish' ? '和哪一項有關' : '問題屬於'}
+                {kind === 'wish' ? t('studentFlow.feedbackCategoryWish') : t('studentFlow.feedbackCategoryProblem')}
               </label>
               <select
                 id="student-feedback-category"
@@ -112,13 +113,13 @@ export default function StudentFeedbackPanel({ student, activated }) {
                 onChange={(e) => setCategory(e.target.value)}
               >
                 {CATEGORIES.map((item) => (
-                  <option key={item.id} value={item.id}>{item.label}</option>
+                  <option key={item.id} value={item.id}>{t(item.label)}</option>
                 ))}
               </select>
             </div>
             <div className="mb-3">
               <label className="form-label" htmlFor="student-feedback-message">
-                {kind === 'wish' ? '想許的願或建議' : '發生了什麼'}
+                {kind === 'wish' ? t('studentFlow.feedbackMessageWish') : t('studentFlow.feedbackMessageProblem')}
               </label>
               <textarea
                 id="student-feedback-message"
@@ -140,17 +141,17 @@ export default function StudentFeedbackPanel({ student, activated }) {
                   onChange={(e) => setReplyRequested(e.target.checked)}
                 />
                 <label className="form-check-label" htmlFor="student-feedback-reply">
-                  希望中心回覆
+                  {t('studentFlow.feedbackReply')}
                 </label>
                 <p className="text-muted small mb-0">
                   {replyRequested
-                    ? '中心結案前會先寫一則你看得到的回覆。'
-                    : '中心仍會看到，但不一定個別回覆。'}
+                    ? t('studentFlow.feedbackReplyOn')
+                    : t('studentFlow.feedbackReplyOff')}
                 </p>
               </div>
             ) : null}
             <button className="btn btn-primary" type="submit" disabled={submitting}>
-              {submitting ? '送出中…' : '送到中心'}
+              {submitting ? t('studentFlow.feedbackSending') : t('studentFlow.feedbackSubmit')}
             </button>
             {error ? <p className="text-danger mt-3 mb-0" role="alert">{error}</p> : null}
             {receipt ? <p className="text-success mt-3 mb-0" role="status">{receipt}</p> : null}
@@ -159,7 +160,7 @@ export default function StudentFeedbackPanel({ student, activated }) {
         </>
       ) : (
         <p className="text-muted small mb-0">
-          帳號啟動後才能送出問題或建議，也可以在這裡看中心的回覆。請先完成上面的信箱驗證。
+          {t('studentFlow.feedbackInactive')}
         </p>
       )}
     </section>

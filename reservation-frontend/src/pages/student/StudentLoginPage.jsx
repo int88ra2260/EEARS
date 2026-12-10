@@ -8,6 +8,7 @@ import {
 import { clearStudentSession, DEFAULT_STUDENT_NEXT, safeStudentNext, saveStudentSession } from '../../utils/studentSession';
 import useCampusSso from '../../hooks/useCampusSso';
 import useStudentSession from '../../hooks/useStudentSession';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function StudentLoginPage() {
   const [studentId, setStudentId] = useState('');
@@ -23,12 +24,13 @@ export default function StudentLoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const session = useStudentSession();
+  const { t } = useLanguage();
   const next = safeStudentNext(params.get('next') || DEFAULT_STUDENT_NEXT);
   const notice = params.get('notice');
   const noticeText = notice === 'password-reset'
-    ? '密碼已更新，請用新密碼登入'
+    ? t('studentFlow.noticePasswordReset')
     : notice === 'password-updated'
-      ? '密碼已更新，請重新登入'
+      ? t('studentFlow.noticePasswordUpdated')
       : '';
   const leavingAfterPasswordChange = notice === 'password-reset' || notice === 'password-updated';
 
@@ -60,7 +62,7 @@ export default function StudentLoginPage() {
         return;
       }
       if (!ok || !data?.token || !data?.student) {
-        setError(data?.message || '登入失敗');
+        setError(data?.message || t('studentFlow.loginFailed'));
         setPasswordUpdateUrl(data?.code === 'CAMPUS_PASSWORD_UPDATE_REQUIRED' ? (data.redirectUrl || '') : '');
         return;
       }
@@ -74,7 +76,7 @@ export default function StudentLoginPage() {
       }
       navigate(next, { replace: true });
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
     } finally {
       setSubmitting(false);
     }
@@ -91,13 +93,13 @@ export default function StudentLoginPage() {
         emailVerificationToken,
       });
       if (!ok || !data?.token || !data?.student) {
-        setError(data?.message || '無法完成登入');
+        setError(data?.message || t('studentFlow.finishLoginFailed'));
         return;
       }
       saveStudentSession({ token: data.token, student: data.student });
       navigate(next, { replace: true });
     } catch {
-      setError('與伺服器連線發生錯誤');
+      setError(t('studentFlow.connectionError'));
     } finally {
       setSubmitting(false);
     }
@@ -112,30 +114,28 @@ export default function StudentLoginPage() {
   return (
     <div className="d-flex justify-content-center">
       <div className="card p-4" style={{ width: '100%', maxWidth: 440 }}>
-        <h1 className="h4 mb-2">登入</h1>
+        <h1 className="h4 mb-2">{t('studentFlow.loginTitle')}</h1>
         <p className="text-muted small">
-          {campusSso
-            ? '使用你在中山單一入口的學號與密碼。不必另外建立帳號。第一次登入後，要先確認收信信箱，帳號才會啟動。'
-            : '登入後可以預約，以及查看我的紀錄、口說紀錄、課堂加分配置與培力報名。'}
-          {params.get('next') ? ' 登入後會回到你剛才要使用的頁面。' : ''}
+          {campusSso ? t('studentFlow.loginLeadSso') : t('studentFlow.loginLeadLocal')}
+          {params.get('next') ? ` ${t('studentFlow.loginReturn')}` : ''}
         </p>
         {campusSso ? (
           <ul className="small mb-3 ps-3">
-            <li>密碼就是你在 sso.nsysu.edu.tw 使用的那一組。以前在這個網站自設的密碼不能再登入。</li>
-            <li>帳號啟動後可以預約，以及查看我的紀錄、口說紀錄、課堂加分配置與培力報名。</li>
-            <li>登入後先到「我的帳號」確認收信信箱。單一入口的信箱不一定是你平常會看的，可以改成別的信箱，再到信箱收驗證碼。啟動前不能預約或查看個人紀錄。</li>
-            <li>忘記密碼、還在用預設密碼，或密碼已到期：先到單一入口處理，再回到這裡登入。</li>
-            <li>取消預約請登入後到「我的預約」，在截止時間前自行取消。</li>
+            <li>{t('studentFlow.ssoPasswordNote')}</li>
+            <li>{t('studentFlow.ssoAfterActivate')}</li>
+            <li>{t('studentFlow.ssoMailboxNote')}</li>
+            <li>{t('studentFlow.ssoForgotPassword')}</li>
+            <li>{t('studentFlow.ssoCancelNote')}</li>
           </ul>
         ) : null}
         {noticeText ? <p className="text-success small">{noticeText}</p> : null}
         {emailSetup ? (
           <form onSubmit={handleCompleteEmail}>
             <p className="small">
-              {emailSetup.name}（{emailSetup.studentId}）的單一入口沒有可用信箱。驗證一個常收信的信箱後就會完成登入，之後的預約通知會寄到這裡。
+              {t('studentFlow.emailSetupLead', { name: emailSetup.name, studentId: emailSetup.studentId })}
             </p>
             <div className="mb-3">
-              <label className="form-label" htmlFor="student-login-mailbox">信箱</label>
+              <label className="form-label" htmlFor="student-login-mailbox">{t('studentFlow.emailLabel')}</label>
               <input
                 id="student-login-mailbox"
                 className="form-control"
@@ -157,13 +157,13 @@ export default function StudentLoginPage() {
               }}
             />
             <button className="btn btn-primary w-100 mt-3" type="submit" disabled={submitting || !mailboxReady}>
-              {submitting ? '登入中…' : '完成登入'}
+              {submitting ? t('studentFlow.loggingIn') : t('studentFlow.finishLogin')}
             </button>
           </form>
         ) : (
         <form onSubmit={handleSubmit}>
           <div className="mb-3">
-            <label className="form-label" htmlFor="student-login-id">學號</label>
+            <label className="form-label" htmlFor="student-login-id">{t('studentFlow.studentId')}</label>
             <input
               id="student-login-id"
               className="form-control"
@@ -175,7 +175,7 @@ export default function StudentLoginPage() {
           </div>
           <div className="mb-3">
             <label className="form-label" htmlFor="student-login-password">
-              {campusSso ? '單一入口密碼' : '密碼'}
+              {campusSso ? t('studentFlow.ssoPassword') : t('studentFlow.password')}
             </label>
             <input
               id="student-login-password"
@@ -188,29 +188,29 @@ export default function StudentLoginPage() {
             />
           </div>
           <button className="btn btn-primary w-100" type="submit" disabled={submitting}>
-            {submitting ? '登入中…' : '登入'}
+            {submitting ? t('studentFlow.loggingIn') : t('studentFlow.login')}
           </button>
         </form>
         )}
         {error ? <p className="text-danger mt-3 mb-0">{error}</p> : null}
         {passwordUpdateUrl ? (
           <p className="small mt-2 mb-0">
-            <a href={passwordUpdateUrl}>前往單一入口修改密碼</a>
+            <a href={passwordUpdateUrl}>{t('studentFlow.goUpdatePassword')}</a>
           </p>
         ) : null}
         {campusSso ? (
           <p className="small mt-3 mb-0">
-            <a href="https://sso.nsysu.edu.tw">忘記密碼？到單一入口重設</a>
+            <a href="https://sso.nsysu.edu.tw">{t('studentFlow.forgotPasswordSso')}</a>
           </p>
         ) : (
           <>
             <p className="small mt-3 mb-0">
-              <Link to={`/student/forgot-password?next=${encodeURIComponent(next)}`}>忘記密碼</Link>
+              <Link to={`/student/forgot-password?next=${encodeURIComponent(next)}`}>{t('studentFlow.forgotPassword')}</Link>
             </p>
             <p className="small mt-2 mb-0">
-              還沒有帳號？
+              {t('studentFlow.noAccount')}
               {' '}
-              <Link to={`/student/register?next=${encodeURIComponent(next)}`}>建立帳號</Link>
+              <Link to={`/student/register?next=${encodeURIComponent(next)}`}>{t('studentFlow.createAccount')}</Link>
             </p>
           </>
         )}

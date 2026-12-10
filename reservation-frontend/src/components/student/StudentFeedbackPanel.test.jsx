@@ -13,6 +13,20 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../../services/studentFeedbackApi', () => api);
 
+vi.mock('../../context/LanguageContext', async () => {
+  const { getTranslation } = await import('../../constants/translations');
+  const { formatMessage } = await import('../../utils/formatMessage');
+  return {
+    useLanguage: () => ({
+      lang: 'zh',
+      t: (key, vars) => {
+        const template = getTranslation('zh', key);
+        return vars ? formatMessage(template, vars) : template;
+      },
+    }),
+  };
+});
+
 const student = {
   studentId: 'B123456789',
   name: '王小明',

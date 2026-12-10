@@ -34,7 +34,7 @@ export default function ReservationLookupSection({
       </h2>
       {showHint !== false && (
         <p className="reservation-lookup-hint">
-          {fieldsLocked ? '查詢使用你的登入身分。' : t('page.reservationSearchHint')}
+          {t('page.reservationSearchHint')}
         </p>
       )}
       <div className="reservation-lookup-fields">
@@ -114,7 +114,7 @@ export default function ReservationLookupSection({
               className="btn btn-outline-primary btn-sm"
               onClick={onSearch}
             >
-              重新嘗試
+              {t('studentFlow.retrySearch')}
             </button>
           </div>
         ) : null}

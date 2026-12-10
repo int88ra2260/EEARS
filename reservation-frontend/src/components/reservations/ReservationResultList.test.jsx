@@ -5,9 +5,19 @@ import { describe, expect, test, vi } from 'vitest';
 import ReservationResultList from './ReservationResultList';
 import { getCurrentSemester } from '../../utils/semesterUtils';
 
-vi.mock('../../context/LanguageContext', () => ({
-  useLanguage: () => ({ t: (key) => key }),
-}));
+vi.mock('../../context/LanguageContext', async () => {
+  const { getTranslation } = await import('../../constants/translations');
+  const { formatMessage } = await import('../../utils/formatMessage');
+  return {
+    useLanguage: () => ({
+      lang: 'zh',
+      t: (key, vars) => {
+        const template = getTranslation('zh', key);
+        return vars ? formatMessage(template, vars) : template;
+      },
+    }),
+  };
+});
 
 vi.mock('../events/EnglishTableTopicPanel', () => ({
   default: () => null,

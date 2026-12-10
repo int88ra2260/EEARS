@@ -96,6 +96,7 @@ function buildActivitySection(records = [], now = new Date()) {
       noShow,
       upcoming,
     },
+    upcoming: future,
     nextUpcoming: future[0] || null,
     recent: past.slice(0, 3),
   };
