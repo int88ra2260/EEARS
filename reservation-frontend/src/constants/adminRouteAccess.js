@@ -404,6 +404,12 @@ export const ADMIN_ROUTE_ACCESS = [
     anyPermissions: [P.CAN_VIEW_ENGLISH_TEST_TRACKING, P.CAN_MANAGE_ENGLISH_TEST_TRACKING],
   },
   {
+    pattern: '/admin/proficiency-surveys',
+    label: '英語能力調查',
+    allowAdminOrExecutive: true,
+    anyPermissions: [P.CAN_MANAGE_PROFICIENCY_SURVEY, P.CAN_REVIEW_PROFICIENCY_SURVEY],
+  },
+  {
     pattern: '/admin/learning-analytics',
     label: '學習成效分析',
     allowAdminOrExecutive: true,

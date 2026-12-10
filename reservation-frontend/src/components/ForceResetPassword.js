@@ -51,6 +51,7 @@ function ForceResetPassword() {
         const home = getAdminRoleHomePath({
           role,
           teacherLevel: data.teacherLevel,
+          staffLevel: data.staffLevel,
           workerLevel: data.workerLevel,
         });
         localStorage.setItem('token', data.token);

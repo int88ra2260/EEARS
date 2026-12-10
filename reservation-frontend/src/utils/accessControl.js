@@ -89,6 +89,8 @@ function buildBasePermissionSet(user) {
       P.CAN_EXPORT_LEARNING_ANALYTICS,
       P.CAN_MANAGE_LEARNING_ANALYTICS_SETTINGS,
       P.CAN_RUN_LEARNING_ANALYTICS_MODEL,
+      P.CAN_MANAGE_PROFICIENCY_SURVEY,
+      P.CAN_REVIEW_PROFICIENCY_SURVEY,
       P.CAN_MANAGE_SETTINGS,
       P.CAN_MANAGE_ANNOUNCEMENTS,
       P.CAN_VIEW_STUDENT_FEEDBACK,
@@ -231,6 +233,8 @@ function buildBasePermissionSet(user) {
     } else if (staff === 'bestep_lead') {
       // 帳號與權限：僅可自行變更密碼（側欄 allowAuthenticated），不含帳號管理
       addAll(perms, [...bestepLead, ...officeStaffCommon]);
+    } else if (staff === 'survey_reviewer') {
+      addAll(perms, [P.CAN_REVIEW_PROFICIENCY_SURVEY]);
     } else if (staff === 'deputy_manager') {
       addAll(perms, [
         P.CAN_VIEW_EVENTS_ADMIN,
@@ -343,6 +347,8 @@ function baseScopesFromStaffLevel(staffLevel) {
       return [SCOPE.CLASS, SCOPE.ENGLISH_TEST];
     case 'bestep_lead':
       return [SCOPE.ENGLISH_TEST, SCOPE.SURVEY_ENGLISH_TABLE];
+    case 'survey_reviewer':
+      return [];
     default:
       return [SCOPE.CLASS];
   }

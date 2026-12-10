@@ -23,6 +23,7 @@ function roleSeeds() {
     { role: 'office_staff', teacherLevel: null, staffLevel: 'curriculum_lead', workerLevel: null, roleKey: 'office_staff:curriculum_lead' },
     { role: 'office_staff', teacherLevel: null, staffLevel: 'bestep_lead', workerLevel: null, roleKey: 'office_staff:bestep_lead' },
     { role: 'office_staff', teacherLevel: null, staffLevel: 'deputy_manager', workerLevel: null, roleKey: 'office_staff:deputy_manager' },
+    { role: 'office_staff', teacherLevel: null, staffLevel: 'survey_reviewer', workerLevel: null, roleKey: 'office_staff:survey_reviewer' },
   ];
 }
 

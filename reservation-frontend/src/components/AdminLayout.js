@@ -266,6 +266,8 @@ function AdminLayout({ token, userRole, username, mustResetPassword, setMustRese
                   token,
                   userRole: actualUserRole,
                   teacherLevel,
+                  staffLevel: accessProfile.staffLevel,
+                  workerLevel: accessProfile.workerLevel,
                   username,
                   mustResetPassword,
                   setMustResetPassword,

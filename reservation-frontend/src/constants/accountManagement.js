@@ -31,6 +31,7 @@ export const STAFF_LEVEL_OPTIONS = [
   { value: 'curriculum_lead', label: '課務行政' },
   { value: 'bestep_lead', label: '培力英檢行政' },
   { value: 'deputy_manager', label: '副理' },
+  { value: 'survey_reviewer', label: '系所英檢調查審核' },
 ];
 
 export const WORKER_LEVEL_OPTIONS = [
@@ -100,6 +101,10 @@ export const STAFF_LEVEL_SUMMARY = {
       '學生端內容',
       '變更密碼',
     ],
+  },
+  survey_reviewer: {
+    description: '只能審核自己信箱所對應系所的英語能力調查，沒有其他後台功能。',
+    permissions: ['英語能力調查審核'],
   },
   deputy_manager: {
     description: '跨活動預約、英檢培力、公告週報、學生端內容與帳號治理（不含 admin／執行長與學習歷程中心）。',

@@ -62,6 +62,10 @@ const P = {
   CAN_MANAGE_LEARNING_ANALYTICS_SETTINGS: 'can_manage_learning_analytics_settings',
   CAN_RUN_LEARNING_ANALYTICS_MODEL: 'can_run_learning_analytics_model',
 
+  // 英語能力調查（中心管理與系所審核分開）
+  CAN_MANAGE_PROFICIENCY_SURVEY: 'can_manage_proficiency_survey',
+  CAN_REVIEW_PROFICIENCY_SURVEY: 'can_review_proficiency_survey',
+
   // 系統
   CAN_MANAGE_SETTINGS: 'can_manage_settings',
   CAN_MANAGE_FEATURE_FLAGS: 'can_manage_feature_flags',

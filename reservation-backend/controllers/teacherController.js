@@ -31,7 +31,7 @@ const { isLeaderOnlyAccountManagerUser } = require('../auth/accessProfile');
 
 const ALLOWED_ROLES = ['admin', 'worker', 'teacher', 'office_staff', 'leader'];
 const ALLOWED_TEACHER_LEVELS = ['regular', 'executive', 'et_manager', 'if_manager', 'jt_manager'];
-const ALLOWED_STAFF_LEVELS = ['event_lead', 'curriculum_lead', 'bestep_lead', 'deputy_manager'];
+const ALLOWED_STAFF_LEVELS = ['event_lead', 'curriculum_lead', 'bestep_lead', 'deputy_manager', 'survey_reviewer'];
 const ALLOWED_WORKER_LEVELS = ['event_ops', 'bestep_ops', 'content_editor', 'passport_ops'];
 
 function passwordPolicyContextFromTeacher(teacher) {

@@ -44,6 +44,7 @@ describe('teacher role access matrix', () => {
       expect(p.permissionSet.has(P.CAN_MANAGE_CLASSES)).toBe(true);
       expect(p.permissionSet.has(P.CAN_VIEW_ANALYTICS)).toBe(true);
       expect(p.permissionSet.has(P.CAN_VIEW_LEARNING_ANALYTICS)).toBe(true);
+      expect(p.permissionSet.has(P.CAN_MANAGE_PROFICIENCY_SURVEY)).toBe(true);
       expect(p.permissionSet.has(P.CAN_VIEW_EVENTS_ADMIN)).toBe(true);
       expect(p.permissionSet.has(P.CAN_VIEW_ENGLISH_TESTS)).toBe(true);
       expect(p.permissionSet.has(P.CAN_VIEW_ENGLISH_TEST_TRACKING)).toBe(true);
@@ -51,6 +52,12 @@ describe('teacher role access matrix', () => {
       expect(p.permissionSet.has(P.CAN_VIEW_STUDENT_FEEDBACK)).toBe(true);
       expect(p.permissionSet.has(P.CAN_MANAGE_STUDENT_FEEDBACK)).toBe(true);
       expect(p.finalScopes).toEqual([SCOPE.ALL]);
+    });
+
+    it('survey reviewer only reviews the proficiency survey', () => {
+      const p = buildAccessProfile({ role: 'office_staff', staffLevel: 'survey_reviewer' });
+      expect([...p.permissionSet]).toEqual([P.CAN_REVIEW_PROFICIENCY_SURVEY]);
+      expect(p.finalScopes).toEqual([]);
     });
 
     it('et_manager: ET/JT/EC events + surveys + leader-only accounts; no english/analytics', () => {

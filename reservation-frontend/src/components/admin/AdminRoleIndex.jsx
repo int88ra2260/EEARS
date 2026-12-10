@@ -9,8 +9,8 @@ const AdminDashboardProduct = lazy(() => import('../../pages/admin/AdminDashboar
  * admin / executive → 顯示 Dashboard；其他角色 → redirect 至各自 home path。
  */
 export default function AdminRoleIndex() {
-  const { userRole, teacherLevel } = useOutletContext();
-  const homePath = getAdminRoleHomePath({ role: userRole, teacherLevel });
+  const { userRole, teacherLevel, staffLevel, workerLevel } = useOutletContext();
+  const homePath = getAdminRoleHomePath({ role: userRole, teacherLevel, staffLevel, workerLevel });
 
   if (homePath === '/admin/dashboard') {
     return <AdminDashboardProduct />;

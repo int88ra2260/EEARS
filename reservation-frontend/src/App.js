@@ -148,6 +148,8 @@ const EnglishLearningPassportDetailPage = lazy(() => import('./pages/admin/Engli
 const LearningJourneyOperationsPage = lazy(() => import('./pages/admin/LearningJourneyOperationsPage'));
 const LearningJourneyStudentProfilePage = lazy(() => import('./pages/admin/LearningJourneyStudentProfilePage'));
 const LearningAnalyticsLayout = lazy(() => import('./pages/admin/LearningAnalyticsLayout'));
+const ProficiencySurveyAdminPage = lazy(() => import('./pages/admin/ProficiencySurveyAdminPage'));
+const ProficiencySurveyStudentPage = lazy(() => import('./pages/student/ProficiencySurveyPage'));
 const LearningAnalyticsOverviewPage = lazy(() => import('./pages/admin/LearningAnalyticsOverviewPage'));
 const LearningAnalyticsCohortsPage = lazy(() => import('./pages/admin/LearningAnalyticsCohortsPage'));
 const LearningAnalyticsOfferingsPage = lazy(() => import('./pages/admin/LearningAnalyticsOfferingsPage'));
@@ -675,6 +677,7 @@ function AppContent() {
               <Route path="learning-journey/operations" element={<LearningJourneyOperationsPage />} />
               <Route path="learning-journey/students/:studentId" element={<LearningJourneyStudentProfilePage />} />
               <Route path="speaking-diagnostic" element={<SpeakingDiagnosticAdminPage />} />
+              <Route path="proficiency-surveys" element={<ProficiencySurveyAdminPage />} />
               <Route path="learning-analytics" element={<LearningAnalyticsLayout />}>
                 <Route index element={<Navigate to="overview" replace />} />
                 <Route path="overview" element={<LearningAnalyticsOverviewPage />} />
@@ -720,6 +723,7 @@ function AppContent() {
             <Route path="/student/forgot-password" element={<StudentForgotPasswordPage />} />
             <Route path="/student/register" element={<StudentRegisterPage />} />
             <Route path="/student/account" element={<RequireStudentAuth><StudentAccountPage /></RequireStudentAuth>} />
+            <Route path="/student/proficiency-survey" element={<RequireStudentAuth><ProficiencySurveyStudentPage /></RequireStudentAuth>} />
             <Route path="/student/learning-partner/reward-account" element={<RequireStudentAuth><LearningPartnerRewardAccountPage /></RequireStudentAuth>} />
             <Route path="/student/english-test-rewards" element={<EnglishTestRewardStudentGate />} />
             <Route path="/student/progress" element={<RequireStudentAuth><StudentProgressPage /></RequireStudentAuth>} />

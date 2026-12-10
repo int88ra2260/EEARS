@@ -49,7 +49,7 @@ const Teacher = sequelize.define('Teacher', {
     comment: '老師層級：executive=執行長, et_manager=English Table負責人, if_manager=International Forum負責人, jt_manager=Job Talk負責人, regular=一般老師'
   },
   staffLevel: {
-    type: DataTypes.ENUM('event_lead', 'curriculum_lead', 'bestep_lead', 'deputy_manager'),
+    type: DataTypes.ENUM('event_lead', 'curriculum_lead', 'bestep_lead', 'deputy_manager', 'survey_reviewer'),
     allowNull: true,
     comment: '行政職員職務：活動／課務／培力英檢／副理（僅 role=office_staff 有意義）'
   },

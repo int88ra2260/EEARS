@@ -25,6 +25,12 @@ const StudentFeedbackMessage = require('./StudentFeedbackMessage');
 const StudentFeedbackEvent = require('./StudentFeedbackEvent');
 const StudentFeedbackRead = require('./StudentFeedbackRead');
 const EnglishTestRewardRecord = require('./EnglishTestRewardRecord');
+const ProficiencySurvey = require('./ProficiencySurvey');
+const ProficiencySurveyMember = require('./ProficiencySurveyMember');
+const ProficiencySurveySubmission = require('./ProficiencySurveySubmission');
+const ProficiencySurveyFile = require('./ProficiencySurveyFile');
+const ProficiencySurveyDepartment = require('./ProficiencySurveyDepartment');
+const ProficiencySurveyAudit = require('./ProficiencySurveyAudit');
 const StudentAccountPasswordReset = require('./StudentAccountPasswordReset');
 const ClassTeacher = require('./ClassTeacher');
 const EnglishTestRegistration = require('./EnglishTestRegistration');
@@ -383,6 +389,14 @@ ExamAttempt.belongsTo(Student, { foreignKey: 'studentPk', as: 'student' });
 ExamRegistration.hasMany(ExamAttempt, { foreignKey: 'registrationId', as: 'attempts' });
 ExamAttempt.belongsTo(ExamRegistration, { foreignKey: 'registrationId', as: 'registration' });
 ExamAttempt.hasMany(ExamAttemptSkillScore, { foreignKey: 'attemptId', onDelete: 'CASCADE', as: 'skillScores' });
+ProficiencySurvey.hasMany(ProficiencySurveyMember, { foreignKey: 'surveyId', as: 'members', onDelete: 'CASCADE' });
+ProficiencySurveyMember.belongsTo(ProficiencySurvey, { foreignKey: 'surveyId', as: 'survey' });
+ProficiencySurveyMember.hasMany(ProficiencySurveySubmission, { foreignKey: 'memberId', as: 'submissions', onDelete: 'CASCADE' });
+ProficiencySurveySubmission.belongsTo(ProficiencySurveyMember, { foreignKey: 'memberId', as: 'member' });
+ProficiencySurveySubmission.hasMany(ProficiencySurveyFile, { foreignKey: 'submissionId', as: 'files', onDelete: 'CASCADE' });
+ProficiencySurveyFile.belongsTo(ProficiencySurveySubmission, { foreignKey: 'submissionId', as: 'submission' });
+ProficiencySurvey.hasMany(ProficiencySurveyAudit, { foreignKey: 'surveyId', as: 'audits', onDelete: 'CASCADE' });
+ProficiencySurveyAudit.belongsTo(ProficiencySurvey, { foreignKey: 'surveyId', as: 'survey' });
 ExamAttemptSkillScore.belongsTo(ExamAttempt, { foreignKey: 'attemptId', as: 'attempt' });
 Student.hasMany(ActivityParticipation, { foreignKey: 'studentPk', as: 'activityParticipations' });
 ActivityParticipation.belongsTo(Student, { foreignKey: 'studentPk', as: 'student' });
@@ -457,6 +471,12 @@ module.exports = {
   StudentFeedbackEvent,
   StudentFeedbackRead,
   EnglishTestRewardRecord,
+  ProficiencySurvey,
+  ProficiencySurveyMember,
+  ProficiencySurveySubmission,
+  ProficiencySurveyFile,
+  ProficiencySurveyDepartment,
+  ProficiencySurveyAudit,
   StudentAccountPasswordReset,
   ClassTeacher,
   EnglishTestRegistration,

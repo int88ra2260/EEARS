@@ -93,6 +93,12 @@ export function isNavItemVisible(visibility, c) {
         || set.has(P.CAN_MANAGE_ENGLISH_LEARNING_PASSPORTS)
       ));
     }
+    case 'proficiencySurvey': {
+      const set = c?.accessProfile?.permissionSet;
+      return !!(set && set.has && (
+        set.has(P.CAN_MANAGE_PROFICIENCY_SURVEY) || set.has(P.CAN_REVIEW_PROFICIENCY_SURVEY)
+      ));
+    }
     case 'learningOutcomes': {
       const set = c?.accessProfile?.permissionSet;
       const canLearningOutcomes =
@@ -102,7 +108,9 @@ export function isNavItemVisible(visibility, c) {
           set.has(P.CAN_VIEW_ENGLISH_LEARNING_PASSPORTS) ||
           set.has(P.CAN_REVIEW_ENGLISH_LEARNING_SUBMISSIONS) ||
           set.has(P.CAN_VIEW_LEARNING_ANALYTICS) ||
-          set.has(P.CAN_MANAGE_LEARNING_ANALYTICS_SETTINGS)
+          set.has(P.CAN_MANAGE_LEARNING_ANALYTICS_SETTINGS) ||
+          set.has(P.CAN_MANAGE_PROFICIENCY_SURVEY) ||
+          set.has(P.CAN_REVIEW_PROFICIENCY_SURVEY)
         ));
       return c.hasAdminRights || canLearningOutcomes;
     }
@@ -198,7 +206,8 @@ export function getDefaultExpandedSectionIds(c, visibleSections) {
   } else if (role === 'teacher' && teacherLevel === 'regular') {
     ids.add('classes');
   } else if (role === 'office_staff') {
-    ids.add('events');
+    if (c?.accessProfile?.staffLevel === 'survey_reviewer') ids.add('learning-outcomes');
+    else ids.add('events');
   } else if (role === 'worker') {
     if (workerLevel === 'bestep_ops') ids.add('english');
     else if (workerLevel === 'passport_ops') ids.add('learning-outcomes');
@@ -225,7 +234,10 @@ export function getAdminRoleHomePath(accessProfile) {
   if (role === 'teacher' && accessProfile.teacherLevel === 'regular') {
     return '/admin/classes';
   }
-  if (role === 'office_staff') return '/admin/operations';
+  if (role === 'office_staff') {
+    if (accessProfile.staffLevel === 'survey_reviewer') return '/admin/proficiency-surveys';
+    return '/admin/operations';
+  }
   if (role === 'worker') {
     const level = accessProfile.workerLevel || 'event_ops';
     if (level === 'bestep_ops') return '/admin/english-tests';
@@ -245,7 +257,10 @@ export function getAdminRoleHomeLabel(accessProfile) {
   if (role === 'teacher' && accessProfile?.teacherLevel === 'regular') {
     return '返回班級概況';
   }
-  if (role === 'office_staff') return '返回活動列表';
+  if (role === 'office_staff') {
+    if (accessProfile?.staffLevel === 'survey_reviewer') return '返回英語能力調查';
+    return '返回活動列表';
+  }
   if (role === 'worker') {
     const level = accessProfile?.workerLevel || 'event_ops';
     if (level === 'bestep_ops') return '返回英檢管理';
@@ -575,6 +590,16 @@ export const ADMIN_NAV_SECTIONS = [
         pageTitle: '學期 B2 KPI',
         breadcrumbLabel: '學期 B2 KPI',
         hiddenFromNav: true,
+      },
+      {
+        id: 'proficiency-survey',
+        label: '英語能力調查',
+        path: '/admin/proficiency-surveys',
+        matchPrefixes: ['/admin/proficiency-surveys'],
+        visibility: 'proficiencySurvey',
+        pageTitle: '英語能力調查',
+        breadcrumbLabel: '英語能力調查',
+        searchTerms: ['英檢調查', '系所審核', '成績入庫', 'Proficiency Survey'],
       },
       {
         id: 'la-people',

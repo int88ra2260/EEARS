@@ -27,6 +27,7 @@ describe('getAdminRoleHomePath', () => {
 
   it('returns operations for office staff', () => {
     expect(getAdminRoleHomePath({ role: 'office_staff' })).toBe('/admin/operations');
+    expect(getAdminRoleHomePath({ role: 'office_staff', staffLevel: 'survey_reviewer' })).toBe('/admin/proficiency-surveys');
   });
 
   it('returns role home by workerLevel', () => {
@@ -404,6 +405,7 @@ describe('getAdminBreadcrumbs', () => {
       '英語學習歷程中心',
       'ESAP 口說診斷',
       '學習成效概況',
+      '英語能力調查',
       '找學生',
       '問卷中心（建立／發布）',
       '啟用規則',

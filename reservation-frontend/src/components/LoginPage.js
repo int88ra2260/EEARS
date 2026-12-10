@@ -69,7 +69,12 @@ function LoginPage({ onLoginSuccess }) {
     }
     onLoginSuccess(data.token, data.role, usernameUsed, teacherName, data.mustResetPassword);
     const teacherLevel = data.teacherLevel || data.teacher?.teacherLevel || 'regular';
-    const home = getAdminRoleHomePath({ role: data.role, teacherLevel });
+    const home = getAdminRoleHomePath({
+      role: data.role,
+      teacherLevel,
+      staffLevel: data.staffLevel,
+      workerLevel: data.workerLevel,
+    });
     const requested = safeStaffNext(searchParams.get('next') || '');
     if (data.mustResetPassword) {
       if (requested) rememberStaffNext(requested);
