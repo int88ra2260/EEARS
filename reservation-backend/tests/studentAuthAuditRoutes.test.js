@@ -23,6 +23,7 @@ jest.mock('../services/studentAuthService', () => ({
   }),
   signStudentToken: () => 'student-token',
   normalizeStudentId: (value) => String(value || '').trim().toUpperCase(),
+  studentLoginChannel: (_studentId, campusSsoEnabled) => (campusSsoEnabled ? 'campus_sso' : 'password'),
 }));
 
 jest.mock('../services/nsysuSsoClient', () => ({
