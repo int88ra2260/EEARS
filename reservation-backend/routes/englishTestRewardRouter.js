@@ -7,6 +7,7 @@ const multer = require('multer');
 const { authMiddleware, requirePermission, P } = require('../middlewares/auth');
 const { studentAuthMiddleware, bindStudentIdentity } = require('../middlewares/studentAuth');
 const rewardService = require('../services/englishTestReward/rewardService');
+const { ensureUploadDirSafely, isUploadStorageError, sendUploadStorageError } = require('../utils/uploadStorage');
 
 const ALLOWED_MIME = new Set([
   'application/pdf',
@@ -38,10 +39,15 @@ async function run(res, next, fn) {
 }
 
 function createUpload() {
-  rewardService.ensureUploadDir();
+  ensureUploadDirSafely(rewardService.ensureUploadDir, 'english-test-reward');
   const storage = multer.diskStorage({
     destination: (_req, _file, cb) => {
-      rewardService.ensureUploadDir();
+      try {
+        rewardService.ensureUploadDir();
+      } catch (err) {
+        cb(err);
+        return;
+      }
       cb(null, rewardService.UPLOAD_DIR);
     },
     filename: (_req, file, cb) => {
@@ -74,6 +80,7 @@ function acceptUpload(field) {
     upload.single(field)(req, res, (err) => {
       if (!err) return next();
       if (req.file) rewardService.unlinkStored(req.file.filename);
+      if (isUploadStorageError(err)) return sendUploadStorageError(res, 'english-test-reward', err);
       const tooLarge = err.code === 'LIMIT_FILE_SIZE';
       return res.status(400).json({
         success: false,

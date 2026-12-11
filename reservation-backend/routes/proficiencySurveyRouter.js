@@ -9,6 +9,7 @@ const { P } = require('../auth/permissions');
 const { hasPermission } = require('../auth/accessProfile');
 const { studentAuthMiddleware, bindStudentIdentity } = require('../middlewares/studentAuth');
 const survey = require('../services/proficiencySurvey/surveyService');
+const { ensureUploadDirSafely, isUploadStorageError, sendUploadStorageError } = require('../utils/uploadStorage');
 
 const router = express.Router();
 const studentRouter = express.Router();
@@ -45,9 +46,17 @@ async function run(res, next, fn) {
 }
 
 function createUpload() {
-  survey.ensureUploadDir();
+  ensureUploadDirSafely(survey.ensureUploadDir, 'proficiency-survey');
   const storage = multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, survey.UPLOAD_DIR),
+    destination: (_req, _file, cb) => {
+      try {
+        survey.ensureUploadDir();
+      } catch (error) {
+        cb(error);
+        return;
+      }
+      cb(null, survey.UPLOAD_DIR);
+    },
     filename: (_req, file, cb) => {
       const stored = survey.storedFileName(file.originalname);
       if (!stored) {
@@ -184,6 +193,9 @@ studentRouter.put('/current', (req, res, next) => run(res, next, async () => {
 
 studentRouter.post('/current/files', (req, res, next) => {
   upload.single('file')(req, res, (error) => {
+    if (isUploadStorageError(error)) {
+      return sendUploadStorageError(res, 'proficiency-survey', error);
+    }
     if (error) {
       return res.status(400).json({
         success: false,
