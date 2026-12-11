@@ -1,0 +1,173 @@
+.proficiency-survey {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.proficiency-survey__kicker {
+  margin-bottom: 0.25rem;
+  color: #5c6b7e;
+  font-size: 0.875rem;
+}
+
+.proficiency-survey__title {
+  margin-bottom: 0.75rem;
+  color: #1f3f6e;
+  font-weight: 800;
+}
+
+.proficiency-survey__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  color: #3d4d63;
+}
+
+.proficiency-survey__status {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: #eef3f9;
+  color: #1f3f6e;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.proficiency-survey__lead {
+  margin-bottom: 1rem;
+  color: #5c6b7e;
+}
+
+.proficiency-survey__choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.proficiency-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.95rem 1rem;
+  border: 1px solid rgba(42, 93, 159, 0.18);
+  border-radius: 14px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.proficiency-choice.is-selected {
+  border-color: #2a5d9f;
+  background: #f4f7fb;
+}
+
+.proficiency-choice:has(input:disabled) {
+  cursor: default;
+}
+
+.proficiency-choice input {
+  margin-top: 0.2rem;
+  flex: 0 0 auto;
+}
+
+.proficiency-choice strong {
+  display: block;
+  color: #1f3f6e;
+  font-size: 0.95rem;
+}
+
+.proficiency-choice small {
+  display: block;
+  margin-top: 0.2rem;
+  color: #5c6b7e;
+}
+
+.proficiency-exam {
+  margin-bottom: 0.85rem;
+  padding: 1rem 1rem 0.4rem;
+  border: 1px solid rgba(42, 93, 159, 0.16);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.proficiency-exam__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.proficiency-exam__head h2 {
+  margin: 0;
+  color: #1f3f6e;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.proficiency-skill {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.proficiency-skill--level {
+  grid-template-columns: 4.5rem auto minmax(0, 1fr);
+}
+
+.proficiency-skill__name {
+  color: #1f3f6e;
+  font-weight: 700;
+}
+
+.proficiency-files {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.proficiency-files li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid rgba(42, 93, 159, 0.14);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.proficiency-files li + li {
+  margin-top: 0.45rem;
+}
+
+.proficiency-files span {
+  overflow-wrap: anywhere;
+}
+
+.proficiency-declare {
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(42, 93, 159, 0.16);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.proficiency-survey__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .proficiency-survey__choices,
+  .proficiency-skill,
+  .proficiency-skill--level {
+    grid-template-columns: 1fr;
+  }
+}

@@ -173,10 +173,6 @@ router.post('/:id/notify', (req, res, next) => run(res, next, async () => {
   res.json({ success: true, data: await survey.notifyDepartments(req.surveyAccess, req.params.id, req.body || {}) });
 }));
 
-router.post('/:id/remind-students', (req, res, next) => run(res, next, async () => {
-  res.json({ success: true, data: await survey.remindStudents(req.surveyAccess, req.params.id, req.body || {}) });
-}));
-
 studentRouter.use(studentAuthMiddleware, bindStudentIdentity());
 
 studentRouter.get('/current', (req, res, next) => run(res, next, async () => {

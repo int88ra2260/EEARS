@@ -27,27 +27,38 @@ const SKILLS = ['listening', 'reading', 'speaking', 'writing'];
 const EXAM_MAPPINGS = Object.freeze({
   BESTEP: {
     mappingType: 'score_based',
-    source: 'school_policy_bestep',
-    version: VERSION,
-    verifiedAt: VERIFIED_AT,
+    // bestep.tw 分數說明：聽讀 2023-10-17、說寫 2022-12-21。加號級併入同一 CEFR。
+    source: 'official_bestep',
+    version: '2026-v2',
+    verifiedAt: '2026-12-12',
     skills: {
       listening: [
         { min: 130, cefr: 'C1' },
         { min: 100, cefr: 'B2' },
-        { min: 70, cefr: 'B1' }
+        { min: 70, cefr: 'B1' },
+        { min: 40, cefr: 'A2' },
+        { min: 30, cefr: 'A1' }
       ],
       reading: [
         { min: 130, cefr: 'C1' },
         { min: 100, cefr: 'B2' },
-        { min: 70, cefr: 'B1' }
+        { min: 70, cefr: 'B1' },
+        { min: 40, cefr: 'A2' },
+        { min: 30, cefr: 'A1' }
       ],
       speaking: [
         { min: 330, cefr: 'C1' },
-        { min: 280, cefr: 'B2' }
+        { min: 280, cefr: 'B2' },
+        { min: 230, cefr: 'B1' },
+        { min: 150, cefr: 'A2' },
+        { min: 120, cefr: 'A1' }
       ],
       writing: [
         { min: 330, cefr: 'C1' },
-        { min: 280, cefr: 'B2' }
+        { min: 280, cefr: 'B2' },
+        { min: 230, cefr: 'B1' },
+        { min: 150, cefr: 'A2' },
+        { min: 120, cefr: 'A1' }
       ]
     }
   },

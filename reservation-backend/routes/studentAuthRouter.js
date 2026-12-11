@@ -10,6 +10,7 @@ const {
   toPublicAccount,
   signStudentToken,
   normalizeStudentId,
+  studentLoginChannel,
 } = require('../services/studentAuthService');
 const studentAccountEmailVerificationService = require('../services/studentAccountEmailVerificationService');
 const studentPasswordResetService = require('../services/studentPasswordResetService');
@@ -237,7 +238,7 @@ router.get('/login-options', (req, res) => {
 router.post('/login', loginRateLimit, async (req, res) => {
   try {
     const { studentId, password } = req.body || {};
-    const channel = nsysuSsoClient.isEnabled() ? 'campus_sso' : 'password';
+    const channel = studentLoginChannel(studentId, nsysuSsoClient.isEnabled());
     const account = channel === 'campus_sso'
       ? await loginWithCampusSso({ studentId, password })
       : await loginAccount({ studentId, password });

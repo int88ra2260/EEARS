@@ -61,6 +61,37 @@ function accountRow(overrides = {}) {
   };
 }
 
+describe('student login channel', () => {
+  beforeEach(() => {
+    mockFindOne.mockReset();
+    loginAccountCooldown.resetLoginCooldownBucketsForTest();
+  });
+
+  it('sends the designated test account to the local password and leaves real student ids on campus SSO', () => {
+    expect(studentAuthService.studentLoginChannel('emicenter', true)).toBe('password');
+    expect(studentAuthService.studentLoginChannel(' EMICENTER ', true)).toBe('password');
+    expect(studentAuthService.studentLoginChannel('B123456789', true)).toBe('campus_sso');
+    expect(studentAuthService.studentLoginChannel('B123456789', false)).toBe('password');
+  });
+
+  it('accepts the test account local password without a formal student id', async () => {
+    const passwordHash = await bcrypt.hash('local-test-secret', 4);
+    mockFindOne.mockResolvedValue(accountRow({
+      studentId: 'EMICENTER',
+      name: '測試帳號',
+      email: 'emicenter-test@mail.nsysu.edu.tw',
+      passwordHash,
+      emailVerifiedAt: new Date(),
+    }));
+    const account = await studentAuthService.loginAccount({
+      studentId: 'emicenter',
+      password: 'local-test-secret',
+    });
+    expect(account.studentId).toBe('EMICENTER');
+    expect(mockFindOne).toHaveBeenCalledWith({ where: { studentId: 'EMICENTER' } });
+  });
+});
+
 describe('studentAuthService', () => {
   beforeEach(() => {
     mockFindOne.mockReset();

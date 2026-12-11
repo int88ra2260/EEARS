@@ -265,9 +265,8 @@ const EXAM_GSE_MAPPINGS = Object.freeze({
   BESTEP: {
     mappingType: 'score_anchors',
     /**
-     * 以校內培力 CEFR 分數門檻對齊 Pearson GSE 的 CEFR 區間：
-     * - 聽／讀：70=B1、100=B2、130=C1（滿分 140）
-     * - 說／寫：280=B2、330=C1（滿分 360；說寫無官方 B1 門檻）
+     * 以舊版培力門檻對齊 Pearson GSE。CEFR 正式切點已改為 bestep.tw 2026-v2，
+     * 這份 GSE 錨點仍沿用先前估計，不跟著改比較尺。
      * 各 CEFR 帶：分數落在「該級下限 → 下一級下限前」時，GSE 在該級 gseMin–gseMax 內線性插值。
      * 低於最低 CEFR 門檻：估為 A1–A2 區間（非校內正式切點）。
      */

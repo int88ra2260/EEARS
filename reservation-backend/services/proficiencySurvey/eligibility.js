@@ -5,11 +5,9 @@ const { normalizeCefr } = require('../learningJourney/utils/cefr');
 const { isUsableSkillRawScore } = require('../learningJourney/utils/usableSkillScore');
 
 const SURVEY_GRADES = new Set([1, 2, 3, 4]);
-const LR_SKILLS = ['listening', 'reading'];
-const SW_SKILLS = ['speaking', 'writing'];
 const ALL_SKILLS = ['listening', 'reading', 'speaking', 'writing'];
 
-const ROSTER_RULE = '大一至大四。聽讀兩科都已有有效成績，或說寫兩科都已有有效成績者，不列入自動名單。有效成績是原始分大於 1，或 CEFR 為 A1–C2。0 與 1 不算。只有單科的人仍列入。';
+const ROSTER_RULE = '只調查 25 個系所裡、該學期在學名單中、完全沒有有效英檢成績的學生。正式成績、培力原始成績、舊追蹤成績任一層，只要有一項有效的聽、讀、說、寫分數或級別就排除。作廢與重複不算。原始分 0 與 1 是缺考占位，不算有效成績。';
 
 const EXAM_TYPES = [
   {
@@ -17,21 +15,21 @@ const EXAM_TYPES = [
     label: '培力英檢(BESTEP)',
     skills: ALL_SKILLS,
     allowPartial: true,
-    note: '聽讀、說寫可分開填。沒考的技能留空，不要填 0。',
+    note: '聽讀、說寫可分開填。沒考的技能留空，不要填 0。CEFR 由系統對照表帶出。',
   },
   {
     code: 'TOEIC',
     label: '多益聽力與閱讀測驗(TOEIC)',
     skills: ['listening', 'reading'],
     allowPartial: false,
-    note: '不填口說、寫作。',
+    note: '不填口說、寫作。CEFR 由系統對照表帶出。',
   },
   {
     code: 'TOEIC_SW',
     label: '多益口說與寫作測驗(TOEIC)',
     skills: ['speaking', 'writing'],
     allowPartial: true,
-    note: '可以只有口說或只有寫作。',
+    note: '可以只有口說或只有寫作。CEFR 由系統對照表帶出。',
   },
   {
     code: 'IELTS',
@@ -39,42 +37,44 @@ const EXAM_TYPES = [
     skills: ALL_SKILLS,
     allowPartial: false,
     decimals: true,
-    note: '分數可以是小數。CEFR 請照成績單，系統不自行推算。',
+    note: '分數可以是小數。CEFR 由系統對照表帶出，不能自填。',
   },
   {
     code: 'TOEFL_IBT_LEGACY',
     label: '舊制-托福網路化測驗(TOEFL-iBT)',
     skills: ALL_SKILLS,
     allowPartial: false,
-    note: 'CEFR 請照成績單，系統不自行推算。',
+    note: 'CEFR 由系統對照表帶出，不能自填。',
   },
   {
     code: 'TOEFL_IBT_2026',
     label: '新制-托福網路化測驗(TOEFL-iBT)',
     skills: ALL_SKILLS,
     allowPartial: false,
-    note: 'CEFR 請照成績單，系統不自行推算。',
+    note: '新制分數是 1–6。CEFR 由系統對照表帶出，不能自填。',
   },
   {
     code: 'TOEFL_ITP',
     label: '托福紙筆測驗(TOEFL ITP)',
     skills: ['listening', 'reading'],
     allowPartial: false,
-    note: '文法不納入四技能。',
+    note: '文法不納入四技能。CEFR 由系統對照表帶出。',
   },
   {
     code: 'GEPT',
     label: '全民英檢(GEPT)',
     skills: ALL_SKILLS,
-    allowPartial: false,
-    note: '請填報考級別與各科通過情形。CEFR 請照級別對照，系統不自行推算。',
+    levelBased: true,
+    allowPartial: true,
+    note: '請填報考級別，並勾有考的技能。CEFR 由系統依級別帶出，不能自填。',
   },
   {
     code: 'CAMBRIDGE',
     label: '劍橋英檢(Cambridge)',
     skills: ALL_SKILLS,
-    allowPartial: false,
-    note: '請填測驗級別與整體成績。',
+    allowPartial: true,
+    levelBased: true,
+    note: '請填測驗級別，並勾有考的技能。CEFR 由系統依級別帶出，不能自填。',
   },
 ];
 
@@ -108,23 +108,15 @@ function collectPresentSkills(skillRows) {
   return present;
 }
 
-function hasCompletePair(present) {
-  const hasLr = LR_SKILLS.every((skill) => present.has(skill));
-  const hasSw = SW_SKILLS.every((skill) => present.has(skill));
-  return hasLr || hasSw;
-}
-
 function surveyGrade(raw) {
   const grade = parseGradeNumber(raw);
   if (!SURVEY_GRADES.has(grade)) return null;
   return grade;
 }
 
-function isAutoCandidate(gradeRaw, presentSkills) {
-  const grade = surveyGrade(gradeRaw);
-  if (!grade) return false;
+function isAutoCandidate(presentSkills) {
   const present = presentSkills instanceof Set ? presentSkills : new Set(presentSkills || []);
-  return !hasCompletePair(present);
+  return present.size === 0;
 }
 
 function matchDepartment(departments, { departmentCode, departmentName }) {
@@ -149,7 +141,6 @@ module.exports = {
   collectPresentSkills,
   compactName,
   examTypeOf,
-  hasCompletePair,
   isAutoCandidate,
   matchDepartment,
   skillIsPresent,

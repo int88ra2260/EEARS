@@ -2,28 +2,19 @@
 
 const {
   collectPresentSkills,
-  hasCompletePair,
   isAutoCandidate,
   matchDepartment,
   skillIsPresent,
 } = require('../services/proficiencySurvey/eligibility');
-const { decideIngest, incomingSkillRows, skillSignature } = require('../services/proficiencySurvey/ingestExam');
+const { annotateExam, decideIngest, incomingSkillRows, mapIncomingExam, skillSignature } = require('../services/proficiencySurvey/ingestExam');
 
 describe('proficiency survey roster rule', () => {
-  it('includes year 1-4 students who lack both a listening-reading pair and a speaking-writing pair', () => {
-    expect(isAutoCandidate('大二', [])).toBe(true);
-    expect(isAutoCandidate(1, ['listening'])).toBe(true);
-    expect(isAutoCandidate('大四', ['speaking'])).toBe(true);
-    expect(isAutoCandidate(3, ['listening', 'speaking'])).toBe(true);
-  });
-
-  it('excludes anyone outside year 1-4 and anyone who already has one complete pair', () => {
-    expect(isAutoCandidate('大五', [])).toBe(false);
-    expect(isAutoCandidate('研一', [])).toBe(false);
-    expect(isAutoCandidate(null, [])).toBe(false);
-    expect(isAutoCandidate('大一', ['listening', 'reading'])).toBe(false);
-    expect(isAutoCandidate(2, ['speaking', 'writing'])).toBe(false);
-    expect(isAutoCandidate('大三', ['listening', 'reading', 'speaking'])).toBe(false);
+  it('includes a student with no valid skill and excludes anyone with one valid skill', () => {
+    expect(isAutoCandidate([])).toBe(true);
+    expect(isAutoCandidate(new Set())).toBe(true);
+    expect(isAutoCandidate(['listening'])).toBe(false);
+    expect(isAutoCandidate(['speaking'])).toBe(false);
+    expect(isAutoCandidate(['listening', 'reading'])).toBe(false);
   });
 
   it('does not treat placeholder scores 0 and 1 as a skill, and does treat a CEFR level as one', () => {
@@ -35,7 +26,7 @@ describe('proficiency survey roster rule', () => {
       { skill: 'listening', rawScore: 0 },
       { skill: 'reading', cefr: 'A2' },
     ]);
-    expect(hasCompletePair(present)).toBe(false);
+    expect(isAutoCandidate(present)).toBe(false);
     expect([...present]).toEqual(['reading']);
   });
 
@@ -67,5 +58,50 @@ describe('proficiency survey ingest', () => {
       { skill: 'listening', rawScore: 90, cefr: 'B2' },
     ], incoming)).toBe('conflict');
     expect(skillSignature(incoming)).toBe('listening:80:B1');
+  });
+
+  it('maps a raw score with the versioned table and leaves an unmapped score out of the library', () => {
+    const mapped = mapIncomingExam({
+      examType: 'TOEIC',
+      examDate: '2026-11-21',
+      skills: { listening: { rawScore: 400 } },
+    });
+    expect(mapped.ok).toBe(true);
+    expect(mapped.skills[0].cefr).toBe('B2');
+    expect(mapped.mappingVersion).toBe('2026-v1');
+
+    const tooLow = mapIncomingExam({
+      examType: 'TOEIC',
+      examDate: '2026-11-21',
+      skills: { listening: { rawScore: 10 } },
+    });
+    expect(tooLow.ok).toBe(false);
+
+    const gept = mapIncomingExam({
+      examType: 'GEPT',
+      level: '中級',
+      skills: { listening: { taken: true } },
+    });
+    expect(gept.ok).toBe(true);
+    expect(gept.skills[0].cefr).toBe('B1');
+  });
+
+  it('keeps CEFR on the skills that map and lists skills in listening, reading, speaking, writing order', () => {
+    const annotated = annotateExam({
+      examType: 'BESTEP',
+      examDate: '2026-12-02',
+      skills: {
+        reading: { rawScore: 104 },
+        writing: { rawScore: 220 },
+        speaking: { rawScore: 220 },
+        listening: { rawScore: 108 },
+      },
+    });
+    expect(Object.keys(annotated.skills)).toEqual(['listening', 'reading', 'speaking', 'writing']);
+    expect(annotated.skills.listening.cefr).toBe('B2');
+    expect(annotated.skills.reading.cefr).toBe('B2');
+    expect(annotated.skills.speaking.cefr).toBe('A2');
+    expect(annotated.skills.writing.cefr).toBe('A2');
+    expect(annotated.ok).toBe(true);
   });
 });

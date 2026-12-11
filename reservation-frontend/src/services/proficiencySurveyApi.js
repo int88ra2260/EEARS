@@ -84,13 +84,6 @@ export function notifyProficiencyDepartments(token, surveyId, body) {
   });
 }
 
-export function remindProficiencyStudents(token, surveyId, memberIds) {
-  return request(token, `${ADMIN}/${surveyId}/remind-students`, {
-    method: 'POST',
-    body: JSON.stringify({ memberIds }),
-  });
-}
-
 export function listProficiencyDepartments(token) {
   return request(token, `${ADMIN}/departments`);
 }

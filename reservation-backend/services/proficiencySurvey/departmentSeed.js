@@ -1,6 +1,6 @@
 'use strict';
 
-/** 規格書系所對照。代碼仍標待確認的系所用 TBD- 前綴，中心可再改。 */
+/** 規格書 25 個系所。生物醫學科技學系 B806、護理學系 B807。 */
 const DEPARTMENT_SEED = [
   { code: 'B101', name: '中國文學系', contactName: '張力臻', email: 'chnzaa@mail.nsysu.edu.tw', codePending: false },
   { code: 'B102', name: '外國語文學系', contactName: '孫翔惠', email: 'shiang_hui@mail.nsysu.edu.tw', codePending: false },
@@ -25,8 +25,8 @@ const DEPARTMENT_SEED = [
   { code: 'B606', name: '政治經濟學系', contactName: '', email: 'poleco@mail.nsysu.edu.tw', codePending: false },
   { code: 'B609', name: '社會學系', contactName: '', email: 'denise750829@mail.nsysu.edu.tw', codePending: false },
   { code: 'B761', name: '人文暨科技跨領域學系', contactName: '陳艾妮', email: 'enni01@mail.nsysu.edu.tw', codePending: false },
-  { code: 'TBD-BIOMED', name: '生物醫學科技學系', contactName: '陳慧心', email: 'huihsin@mail.nsysu.edu.tw', codePending: true },
-  { code: 'TBD-NURSING', name: '護理學系', contactName: '陳泱儒', email: 'nursing@mail.nsysu.edu.tw', codePending: true },
+  { code: 'B806', name: '生物醫學科技學系', contactName: '陳慧心', email: 'huihsin@mail.nsysu.edu.tw', codePending: false },
+  { code: 'B807', name: '護理學系', contactName: '陳泱儒', email: 'nursing@mail.nsysu.edu.tw', codePending: false },
 ];
 
 module.exports = { DEPARTMENT_SEED };

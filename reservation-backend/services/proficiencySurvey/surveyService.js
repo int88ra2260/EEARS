@@ -9,6 +9,7 @@ const {
   EtEnrollmentSnapshot,
   EtExamAttempt,
   EtExamAttemptSkillScore,
+  BestepExamScore,
   ExamAttempt,
   ExamAttemptSkillScore,
   Student,
@@ -35,7 +36,8 @@ const {
   surveyGrade,
   todayTaipei,
 } = require('./eligibility');
-const { decideIngest, incomingSkillRows } = require('./ingestExam');
+const { buildExternalExamDedupeKey } = require('../learningJourney/utils/dedupeKeyBuilder');
+const { annotateExam, decideIngest, examScopeOf, mapIncomingExam } = require('./ingestExam');
 
 const UPLOAD_DIR = path.resolve(__dirname, '../../private/proficiency-surveys');
 const ALLOWED_EXT = new Set(['.pdf', '.jpg', '.jpeg', '.png']);
@@ -44,6 +46,7 @@ const MAX_FILES = 3;
 const SUBMITTED = new Set(['pending_review', 'returned', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
 const CONFIRMED = new Set(['confirmed_score', 'confirmed_none']);
 const LOCKED = new Set(['pending_review', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
+const CLOSE_BLOCKING = ['pending_review', 'returned', 'ingest_failed'];
 
 class SurveyError extends Error {
   constructor(status, code, message) {
@@ -85,21 +88,29 @@ async function audit(surveyId, action, actor, extra = {}) {
   });
 }
 
-async function actorEmail(user) {
+async function actorUsername(user) {
   if (user?.id) {
-    const teacher = await Teacher.findByPk(user.id, { attributes: ['email'] });
-    if (teacher?.email) return String(teacher.email).trim().toLowerCase();
+    const teacher = await Teacher.findByPk(user.id, { attributes: ['username'] });
+    if (teacher?.username) return String(teacher.username).trim().toUpperCase();
   }
-  return String(user?.email || '').trim().toLowerCase();
+  return String(user?.username || '').trim().toUpperCase();
 }
 
 async function departmentScope(access) {
   if (access.manage) return null;
-  const email = await actorEmail(access.user);
+  const username = await actorUsername(access.user);
   const rows = await ProficiencySurveyDepartment.findAll();
-  const mine = rows.filter((row) => String(row.email || '').trim().toLowerCase() === email);
-  if (!mine.length) throw fail(403, 'NO_DEPARTMENT', '這個帳號的信箱沒有對到系所承辦人');
+  const mine = username
+    ? rows.filter((row) => String(row.reviewerUsername || '').trim().toUpperCase() === username)
+    : [];
+  if (!mine.length) {
+    throw fail(403, 'NO_DEPARTMENT', '這個單一入口帳號還沒綁到系所。請中心在系所承辦人填員工編號。');
+  }
   return mine;
+}
+
+function reviewStillOpen(survey, today = todayTaipei()) {
+  return today <= survey.reviewEnd;
 }
 
 function inScope(member, scope) {
@@ -209,6 +220,22 @@ async function skillSetsFor(studentIds) {
       include: [{ model: ExamAttemptSkillScore, as: 'skillScores', required: false }],
     });
     for (const attempt of canonical) add(attempt.studentId, attempt.skillScores, 'cefrLevel');
+    const bestep = await BestepExamScore.findAll({
+      where: { studentId: { [Op.in]: ids } },
+      attributes: [
+        'studentId',
+        'listeningScore', 'readingScore', 'speakingScore', 'writingScore',
+        'listeningLevel', 'readingLevel', 'speakingLevel', 'writingLevel',
+      ],
+    });
+    for (const row of bestep) {
+      add(row.studentId, [
+        { skill: 'listening', rawScore: row.listeningScore, cefr: row.listeningLevel },
+        { skill: 'reading', rawScore: row.readingScore, cefr: row.readingLevel },
+        { skill: 'speaking', rawScore: row.speakingScore, cefr: row.speakingLevel },
+        { skill: 'writing', rawScore: row.writingScore, cefr: row.writingLevel },
+      ], 'cefr');
+    }
   }
   return sets;
 }
@@ -246,18 +273,18 @@ async function buildAutoRoster(semesterId) {
   const candidates = [];
   for (const row of roster) {
     const present = skills.get(row.studentId) || new Set();
-    if (!isAutoCandidate(row.gradeRaw, present)) continue;
     const student = studentById.get(row.studentId);
-    const account = accountById.get(row.studentId);
     const department = matchDepartment(departments, {
       departmentCode: student?.departmentCode,
       departmentName: row.departmentName || student?.departmentName,
     });
+    if (!department || !isAutoCandidate(present)) continue;
+    const account = accountById.get(row.studentId);
     candidates.push({
       studentId: row.studentId,
       studentName: student?.nameZh || account?.name || '',
-      departmentCode: department?.code || student?.departmentCode || null,
-      departmentName: row.departmentName || department?.name || student?.departmentName || '',
+      departmentCode: department.code,
+      departmentName: row.departmentName || department.name || student?.departmentName || '',
       college: row.college,
       admissionYear: student?.enrollmentYear || null,
       grade: surveyGrade(row.gradeRaw),
@@ -332,6 +359,12 @@ async function closeSurvey(access, id) {
   await requireManage(access);
   const survey = await loadSurvey(id);
   if (survey.status !== 'published') throw fail(409, 'NOT_OPEN', '只有進行中的調查可以結案');
+  const blocking = await ProficiencySurveyMember.count({
+    where: { ...activeWhere(survey.id), status: { [Op.in]: CLOSE_BLOCKING } },
+  });
+  if (blocking) {
+    throw fail(409, 'CLOSE_BLOCKED', '還有待審核、待補正或入庫失敗，不能結案。未填報可以留下。');
+  }
   await survey.update({ status: 'closed', closedAt: new Date() });
   await audit(survey.id, 'close', access.user);
   return presentSurvey(survey);
@@ -440,11 +473,12 @@ async function findRosterStudent(semesterId, studentId) {
     departmentCode: student?.departmentCode,
     departmentName: snap.department || student?.departmentName,
   });
+  if (!department) throw fail(409, 'NOT_IN_DEPARTMENT', '這位學生的系所不在 25 個調查系所內');
   return {
     studentId: id,
     studentName: student?.nameZh || account?.name || '',
-    departmentCode: department?.code || student?.departmentCode || null,
-    departmentName: snap.department || department?.name || '',
+    departmentCode: department.code,
+    departmentName: snap.department || department.name,
     college: snap.college || null,
     admissionYear: student?.enrollmentYear || null,
     grade: surveyGrade(snap.grade),
@@ -497,20 +531,24 @@ function cleanExam(raw, { submitting }) {
   for (const skill of spec.skills) {
     const source = raw.skills?.[skill] || {};
     const rawText = source.rawScore == null ? '' : String(source.rawScore).trim();
-    const cefrText = source.cefr == null ? '' : String(source.cefr).trim();
-    if (!rawText && !cefrText) continue;
+    const taken = spec.levelBased && (source.taken === true || source.taken === 'true');
+    if (!rawText && !taken) continue;
     let rawScore = null;
     if (rawText) {
       const number = Number(rawText);
-      if (!Number.isFinite(number) || number <= 1) {
-        throw fail(400, 'SCORE', '未考的技能請留空。不要填 0 或 1。');
+      const lowest = spec.code === 'TOEFL_IBT_2026' ? 1 : 1.0001;
+      if (!Number.isFinite(number) || number < lowest) {
+        throw fail(400, 'SCORE', spec.code === 'TOEFL_IBT_2026'
+          ? '新制托福請填 1 到 6。沒考的技能請留空。'
+          : '未考的技能請留空。不要填 0 或 1。');
       }
       rawScore = number;
     }
-    const { normalizeCefr } = require('../learningJourney/utils/cefr');
-    const cefr = cefrText ? normalizeCefr(cefrText) : null;
-    if (cefrText && !cefr) throw fail(400, 'CEFR', 'CEFR 請填 A1 到 C2');
-    skills[skill] = { rawScore, cefr };
+    skills[skill] = spec.levelBased ? { rawScore, taken: true } : { rawScore };
+  }
+  const level = spec.levelBased ? String(raw.level || '').trim().slice(0, 40) : '';
+  if (submitting && spec.levelBased && !level) {
+    throw fail(400, 'LEVEL_REQUIRED', '請填報考級別或測驗級別');
   }
   if (submitting) {
     const filled = Object.keys(skills);
@@ -519,21 +557,20 @@ function cleanExam(raw, { submitting }) {
       throw fail(400, 'SKILL_REQUIRED', `${spec.label}要填齊列出的技能。沒考的種類請改選對的英檢。`);
     }
   }
-  return {
+  const exam = {
     examType: spec.code,
     examDate: examDate || null,
+    level,
     skills,
     totalScore: raw.totalScore ? String(raw.totalScore).slice(0, 20) : '',
-    overallCefr: raw.overallCefr ? String(raw.overallCefr).slice(0, 8) : '',
-    note: raw.note ? String(raw.note).slice(0, 200) : '',
   };
+  return { ...exam, skills: annotateExam(exam).skills };
 }
 
 function cleanSubmission(body, { submitting }) {
   if (typeof body?.hasScore !== 'boolean') throw fail(400, 'HAS_SCORE', '請選擇目前有沒有英檢成績');
   if (!body.hasScore) {
-    if (submitting && !body.declared) throw fail(400, 'DECLARE', '送出前請確認資料與實際情況相符');
-    return { hasScore: false, exams: [], declared: !!body.declared };
+    return { hasScore: false, exams: [], declared: false };
   }
   const exams = Array.isArray(body.exams) ? body.exams : [];
   if (submitting && !exams.length) throw fail(400, 'EXAM_REQUIRED', '請至少填一筆英檢');
@@ -589,6 +626,9 @@ async function saveStudentSubmission(studentId, body, { submitting }) {
   const correcting = task.member.status === 'returned';
   if (submitting && !correcting && today > task.survey.studentEnd && task.member.status === 'not_submitted') {
     throw fail(409, 'DEADLINE', '已過填報截止日，這筆維持未填報');
+  }
+  if (submitting && correcting && !reviewStillOpen(task.survey, today)) {
+    throw fail(409, 'DEADLINE', '已過系所審核截止日，不能再送補正');
   }
   if (task.survey.studentStart && today < task.survey.studentStart) {
     throw fail(409, 'NOT_OPEN', '還沒到填報開始日');
@@ -700,6 +740,18 @@ async function deleteStudentFile(studentId, fileId) {
   return studentTask(studentId);
 }
 
+function presentSubmission(submission) {
+  if (!submission) return null;
+  const plain = submission.get ? submission.get({ plain: true }) : submission;
+  return {
+    ...plain,
+    exams: (plain.exams || []).map((exam) => ({
+      ...exam,
+      skills: annotateExam(exam).skills,
+    })),
+  };
+}
+
 async function memberDetail(access, surveyId, memberId) {
   const survey = await loadSurvey(surveyId);
   const scope = await departmentScope(access);
@@ -717,7 +769,7 @@ async function memberDetail(access, surveyId, memberId) {
   return {
     survey: presentSurvey(survey),
     member: member.get({ plain: true }),
-    submission: submission ? submission.get({ plain: true }) : null,
+    submission: presentSubmission(submission),
     files: files.map((file) => ({
       id: file.id,
       originalName: file.originalName,
@@ -727,33 +779,64 @@ async function memberDetail(access, surveyId, memberId) {
   };
 }
 
-async function writeExams(studentId, exams, actor, transaction) {
+async function sameExamDecision(studentId, exam, skills, transaction) {
+  const dedupeKey = buildExternalExamDedupeKey({
+    studentId,
+    examDate: exam.examDate,
+    examType: exam.examType,
+  });
+  const official = await ExamAttempt.findOne({
+    where: { dedupeKey },
+    include: [{ model: ExamAttemptSkillScore, as: 'skillScores', required: false }],
+    transaction,
+  });
+  if (official) {
+    return {
+      decision: decideIngest(official.skillScores, skills),
+      dedupeKey,
+      studentPk: official.studentPk,
+    };
+  }
+  const legacy = await EtExamAttempt.findOne({
+    where: { studentId, testType: exam.examType, testDate: exam.examDate, status: 'valid' },
+    include: [{ model: EtExamAttemptSkillScore, as: 'skillScores', required: false }],
+    transaction,
+  });
+  if (legacy) {
+    const decision = decideIngest(legacy.skillScores, skills);
+    if (decision === 'conflict') return { decision, dedupeKey };
+    if (decision === 'already') return { decision: 'already', dedupeKey };
+  }
+  return { decision: 'create', dedupeKey };
+}
+
+async function writeExams(studentId, exams, semesterId, transaction) {
+  const student = await Student.findOne({ where: { studentId }, transaction });
+  if (!student) throw fail(409, 'NO_STUDENT', '學籍主檔沒有這個學號，無法寫入正式成績');
   for (const exam of exams) {
-    const skills = incomingSkillRows(exam.skills);
-    if (!skills.length) throw fail(400, 'SKILL_REQUIRED', '沒有可入庫的技能分數');
-    const existing = await EtExamAttempt.findOne({
-      where: { studentId, testType: exam.examType, testDate: exam.examDate },
-      include: [{ model: EtExamAttemptSkillScore, as: 'skillScores', required: false }],
-      transaction,
-    });
-    const decision = decideIngest(existing ? existing.skillScores : null, skills);
+    const mapped = mapIncomingExam(exam);
+    if (!mapped.ok) {
+      throw fail(409, 'CEFR_UNMAPPED', '對不出 CEFR，原始分數已保留，這筆不算已入庫');
+    }
+    const { decision, dedupeKey } = await sameExamDecision(student.studentId, exam, mapped.skills, transaction);
     if (decision === 'conflict') {
       throw fail(409, 'INGEST_CONFLICT', '同一天、同一種類的英檢已在系統，內容不同，沒有覆寫');
     }
     if (decision === 'already') continue;
     let attempt;
     try {
-      attempt = await EtExamAttempt.create({
-        studentId,
-        examType: exam.examType,
+      attempt = await ExamAttempt.create({
+        studentPk: student.id,
+        studentId: student.studentId,
+        semesterId: semesterId || null,
+        sourceType: 'EXTERNAL',
+        sourceRef: 'proficiency_survey',
+        examVendor: exam.examType,
+        examScope: examScopeOf(mapped.skills),
         examDate: exam.examDate,
-        testType: exam.examType,
-        testDate: exam.examDate,
-        source: 'proficiency_survey',
-        sourceType: 'proficiency_survey',
         status: 'valid',
-        createdBy: actorName(actor),
-        rawPayload: { origin: 'proficiency_survey', totalScore: exam.totalScore || null },
+        rawPayload: { origin: 'proficiency_survey', totalScore: exam.totalScore || null, level: exam.level || null },
+        dedupeKey,
       }, { transaction });
     } catch (error) {
       if (error?.name === 'SequelizeUniqueConstraintError') {
@@ -761,14 +844,16 @@ async function writeExams(studentId, exams, actor, transaction) {
       }
       throw error;
     }
-    for (const skill of skills) {
-      await EtExamAttemptSkillScore.create({
+    for (const skill of mapped.skills) {
+      await ExamAttemptSkillScore.create({
         attemptId: attempt.id,
         skill: skill.skill,
         rawScore: skill.rawScore,
-        cefr: skill.cefr,
+        rawLevel: exam.level ? String(exam.level).slice(0, 20) : null,
+        cefrLevel: skill.cefr,
         cefrRank: skill.cefrRank,
-        isInferred: false,
+        isInferred: true,
+        mappingVersion: mapped.mappingVersion,
       }, { transaction });
     }
   }
@@ -777,6 +862,7 @@ async function writeExams(studentId, exams, actor, transaction) {
 async function approveMember(access, surveyId, memberId, body) {
   const detail = await memberDetail(access, surveyId, memberId);
   if (detail.survey.status !== 'published') throw fail(409, 'NOT_OPEN', '這期調查不在審核階段');
+  assertReviewerDeadline(access, detail.survey);
   const member = await ProficiencySurveyMember.findByPk(detail.member.id);
   const submission = detail.submission
     ? await ProficiencySurveySubmission.findByPk(detail.submission.id)
@@ -808,7 +894,7 @@ async function approveMember(access, surveyId, memberId, body) {
   }
   try {
     await sequelize.transaction(async (transaction) => {
-      await writeExams(member.studentId, submission.exams || [], access.user, transaction);
+      await writeExams(member.studentId, submission.exams || [], detail.survey.semesterId, transaction);
       await member.update({ status: 'confirmed_score' }, { transaction });
       await submission.update({
         ingestStatus: 'ingested',
@@ -819,7 +905,7 @@ async function approveMember(access, surveyId, memberId, body) {
       }, { transaction });
     });
   } catch (error) {
-    if (error instanceof SurveyError && error.code === 'INGEST_CONFLICT') {
+    if (error instanceof SurveyError && ['INGEST_CONFLICT', 'CEFR_UNMAPPED', 'NO_STUDENT'].includes(error.code)) {
       await member.update({ status: 'ingest_failed' });
       await submission.update({
         ingestStatus: 'failed',
@@ -840,6 +926,7 @@ async function approveMember(access, surveyId, memberId, body) {
 async function returnMember(access, surveyId, memberId, body) {
   const detail = await memberDetail(access, surveyId, memberId);
   if (detail.survey.status !== 'published') throw fail(409, 'NOT_OPEN', '這期調查不在審核階段');
+  assertReviewerDeadline(access, detail.survey);
   const reason = String(body?.reason || '').trim();
   if (!reason) throw fail(400, 'REASON_REQUIRED', '退回時請填原因');
   const member = await ProficiencySurveyMember.findByPk(detail.member.id);
@@ -897,6 +984,9 @@ async function updateDepartment(access, code, body) {
     name: body.name ? String(body.name).trim().slice(0, 120) : row.name,
     contactName: body.contactName != null ? String(body.contactName).trim().slice(0, 50) : row.contactName,
     email: body.email != null ? email.slice(0, 120) : row.email,
+    reviewerUsername: body.reviewerUsername != null
+      ? String(body.reviewerUsername).trim().toUpperCase().slice(0, 50)
+      : row.reviewerUsername,
     codePending: body.codePending != null ? !!body.codePending : row.codePending,
   });
   return row.get({ plain: true });
@@ -952,40 +1042,9 @@ async function notifyDepartments(access, id, body) {
   return { results };
 }
 
-async function remindStudents(access, id, body) {
-  const survey = await loadSurvey(id);
-  const scope = await departmentScope(access);
-  const ids = (body.memberIds || []).map(Number).filter(Boolean);
-  let members = await membersOf(survey.id, scope);
-  members = members.filter((row) => (
-    ['not_submitted', 'returned'].includes(row.status)
-    && (!ids.length || ids.includes(row.id))
-  ));
-  const accounts = await loadByIds(
-    StudentAccount,
-    members.map((row) => row.studentId),
-    ['studentId', 'email'],
-  );
-  const emailById = new Map(accounts.map((row) => [String(row.studentId).toUpperCase(), row.email]));
-  const link = `${appBase()}/student/proficiency-survey`;
-  let sent = 0;
-  let failed = 0;
-  for (const member of members) {
-    const email = emailById.get(member.studentId);
-    if (!email) {
-      failed += 1;
-      continue;
-    }
-    const result = await sendOne(
-      email,
-      `【EEARS】${survey.name}`,
-      `請登入 EEARS 完成英語能力調查。即使尚未取得成績也可以回報。\n填報期限：${survey.studentEnd}\n${link}`,
-    );
-    if (result.ok) sent += 1;
-    else failed += 1;
-  }
-  await audit(survey.id, 'remind_students', access.user, { detail: { sent, failed } });
-  return { sent, failed, targeted: members.length };
+function assertReviewerDeadline(access, survey) {
+  if (access.manage || reviewStillOpen(survey)) return;
+  throw fail(409, 'REVIEW_CLOSED', '已過系所審核截止日。查看仍可使用，通過與退回已關閉。');
 }
 
 module.exports = {
@@ -1010,7 +1069,6 @@ module.exports = {
   notifyDepartments,
   openFile,
   publishSurvey,
-  remindStudents,
   removeMember,
   returnMember,
   saveStudentSubmission,

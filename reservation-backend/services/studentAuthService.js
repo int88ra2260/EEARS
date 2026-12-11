@@ -39,6 +39,18 @@ function normalizeStudentId(value) {
   return String(value || '').trim().toUpperCase();
 }
 
+/** 調查介面測試帳號。不走單一入口，改對 student_accounts 的密碼。 */
+const LOCAL_TEST_STUDENT_IDS = new Set(['EMICENTER']);
+
+function isLocalTestStudentId(studentId) {
+  return LOCAL_TEST_STUDENT_IDS.has(normalizeStudentId(studentId));
+}
+
+function studentLoginChannel(studentId, campusSsoEnabled) {
+  if (isLocalTestStudentId(studentId)) return 'password';
+  return campusSsoEnabled ? 'campus_sso' : 'password';
+}
+
 function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
 }
@@ -513,6 +525,8 @@ async function findActiveBySso(provider, subject) {
 module.exports = {
   TOKEN_TYP,
   normalizeStudentId,
+  isLocalTestStudentId,
+  studentLoginChannel,
   normalizeEmail,
   normalizeName,
   toPublicAccount,

@@ -85,7 +85,19 @@ describe('cefrScoreMapping score_based', () => {
     const r = inferCefrFromScore({ examType: 'BESTEP', skill: 'listening', rawScore: 100 });
     expect(r.isMapped).toBe(true);
     expect(r.cefr).toBe('B2');
-    expect(r.source).toBe('school_policy_bestep');
+    expect(r.source).toBe('official_bestep');
+    expect(r.version).toBe('2026-v2');
+  });
+
+  test('12b. BESTEP uses the official A1–C1 floors', () => {
+    expect(inferCefrFromScore({ examType: 'BESTEP', skill: 'listening', rawScore: 30 }).cefr).toBe('A1');
+    expect(inferCefrFromScore({ examType: 'BESTEP', skill: 'reading', rawScore: 40 }).cefr).toBe('A2');
+    expect(inferCefrFromScore({ examType: 'BESTEP', skill: 'listening', rawScore: 70 }).cefr).toBe('B1');
+    expect(inferCefrFromScore({ examType: 'BESTEP', skill: 'reading', rawScore: 29 }).isMapped).toBe(false);
+    expect(inferCefrFromScore({ examType: 'BESTEP', skill: 'speaking', rawScore: 120 }).cefr).toBe('A1');
+    expect(inferCefrFromScore({ examType: 'BESTEP', skill: 'writing', rawScore: 220 }).cefr).toBe('A2');
+    expect(inferCefrFromScore({ examType: 'BESTEP', skill: 'speaking', rawScore: 230 }).cefr).toBe('B1');
+    expect(inferCefrFromScore({ examType: 'BESTEP', skill: 'writing', rawScore: 119 }).isMapped).toBe(false);
   });
 });
 
