@@ -12,6 +12,7 @@ const {
 } = require('../models');
 const { sendEmailWithLog } = require('./emailLogService');
 const emailQueue = require('../utils/emailQueue');
+const opsAlerts = require('./opsAlertService');
 
 const CENTER_EMAIL = process.env.EMI_CENTER_EMAIL || 'emicenter@mail.nsysu.edu.tw';
 const CENTER_PHONE = '07-5252000 分機 5808／5876';
@@ -454,6 +455,13 @@ async function submitStudentFeedback({ account, kind, category, message, replyRe
     emailStatus: 'pending',
     status: 'open',
     replyRequested: wantsReply,
+  });
+
+  opsAlerts.notifyStudentFeedback({
+    caseId: row.id,
+    kindLabel: kindLabel(kind),
+    categoryLabel: categoryLabel(category),
+    adminUrl: adminFeedbackUrl(),
   });
 
   let emailStatus = 'failed';

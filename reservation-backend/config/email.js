@@ -1,6 +1,7 @@
 // config/email.js
 const nodemailer = require('nodemailer');
 const { EVENT_TYPES } = require('../constants/eventTypes');
+const opsAlerts = require('../services/opsAlertService');
 require('dotenv').config();
 
 // 雙 Transporter 架構：分別處理活動預約和培力英檢郵件
@@ -43,6 +44,11 @@ function isGmailLoginRateLimited(error) {
 function noteSmtpAuthFailure(error) {
   if (!isGmailLoginRateLimited(error)) return;
   smtpLoginCooldownUntil = Date.now() + SMTP_LOGIN_COOLDOWN_MS;
+}
+
+function reportMailFailure(error) {
+  const throttled = isGmailLoginRateLimited(error) || (error && error.code === 'SMTP_LOGIN_COOLDOWN');
+  opsAlerts.recordMailFailure(error, { throttled });
 }
 
 function isSmtpAuthCoolingDown() {
@@ -1939,6 +1945,7 @@ const sendEmail = async (template, data) => {
     const mailOptions = await buildMailOptions(template, data);
     mailOptions.from = sender;
     await selectedTransporter.sendMail(mailOptions);
+    opsAlerts.recordMailSuccess();
     const recipient = mailOptions.to || data.studentEmail || data.email || '未知';
     console.log(`📧 Email sent successfully: ${template} to ${recipient} (from: ${sender})`);
     return { ok: true, to: recipient, subject: mailOptions.subject };
@@ -1948,6 +1955,7 @@ const sendEmail = async (template, data) => {
       return { skipped: true, reason: 'disabled' };
     }
     noteSmtpAuthFailure(error);
+    reportMailFailure(error);
     console.error(`❌ Failed to send email: ${template}`, error);
     const recipient = data.studentEmail || data.email || '未知';
     console.error(`   收件人: ${recipient}`);
@@ -1969,9 +1977,11 @@ const sendRawMail = async (template, mailOptions) => {
   const payload = { ...mailOptions, from: sender };
   try {
     await selectedTransporter.sendMail(payload);
+    opsAlerts.recordMailSuccess();
     return { ok: true, to: payload.to, subject: payload.subject };
   } catch (error) {
     noteSmtpAuthFailure(error);
+    reportMailFailure(error);
     throw error;
   }
 };

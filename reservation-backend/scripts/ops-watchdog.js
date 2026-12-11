@@ -7,10 +7,9 @@
  *   api      GET /api/health 沒回應，或資料庫狀態不是 ok
  *   restarts 兩次檢查之間 PM2 重啟太多次（讀 pm2.log，不呼叫 pm2 指令）
  *   backup   最近一份資料庫備份過舊或不存在（utils/backupHealthCheck）
+ *   disk     後端與備份所在磁碟的剩餘空間低於 OPS_WATCHDOG_DISK_MIN_FREE_GB
  *
- * 通知管道（至少設定一個，兩個都設定時各送一份，任一成功即算送出）：
- *   LINE   OPS_ALERT_LINE_CHANNEL_TOKEN + OPS_ALERT_LINE_TO（LINE 官方帳號 Messaging API）
- *   Email  OPS_ALERT_EMAIL_TO，以 GMAIL_USER 寄出
+ * 通知管道見 utils/opsNotify.js。
  *
  * 用法：
  *   node scripts/ops-watchdog.js            檢查並在狀態改變時通知
@@ -23,8 +22,8 @@ const path = require('path');
 
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
-const nodemailer = require('nodemailer');
-const { evaluateBackupHealth } = require('../utils/backupHealthCheck');
+const { evaluateBackupHealth, getBackupHealthConfig } = require('../utils/backupHealthCheck');
+const { notify } = require('../utils/opsNotify');
 
 const APP_NAME = process.env.OPS_WATCHDOG_APP_NAME || 'eears-backend';
 const HEALTH_URL = process.env.OPS_WATCHDOG_HEALTH_URL
@@ -33,6 +32,7 @@ const HEALTH_TIMEOUT_MS = 10 * 1000;
 const API_FAILURES_BEFORE_ALERT = 2;
 const RESTART_ALERT_THRESHOLD = positiveInt(process.env.OPS_WATCHDOG_RESTART_THRESHOLD, 3);
 const REPEAT_ALERT_HOURS = positiveInt(process.env.OPS_WATCHDOG_REPEAT_HOURS, 6);
+const DISK_MIN_FREE_GB = positiveInt(process.env.OPS_WATCHDOG_DISK_MIN_FREE_GB, 10);
 const STATE_DIR = process.env.OPS_WATCHDOG_STATE_DIR
   || path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'EEARS');
 const STATE_FILE = path.join(STATE_DIR, 'ops-watchdog-state.json');
@@ -135,10 +135,31 @@ function checkBackup() {
   return { ok: false, detail: `資料庫備份異常（${result.code}${age}，上限 ${result.maxAgeHours} 小時）` };
 }
 
+function checkDisk(dirs = [path.join(__dirname, '..'), getBackupHealthConfig().dir]) {
+  const roots = [...new Set(dirs.filter(Boolean).map((d) => path.parse(path.resolve(d)).root.toUpperCase()))];
+  const low = [];
+  const seen = [];
+  for (const root of roots) {
+    let stat;
+    try {
+      stat = fs.statfsSync(root);
+    } catch (_) {
+      continue;
+    }
+    const freeGb = Math.round((stat.bavail * stat.bsize) / 1e8) / 10;
+    seen.push(`${root} 剩 ${freeGb} GB`);
+    if (freeGb < DISK_MIN_FREE_GB) low.push(`${root} 只剩 ${freeGb} GB`);
+  }
+  if (!seen.length) return { ok: true, unknown: true, detail: '讀不到磁碟空間，略過檢查' };
+  if (low.length) return { ok: false, detail: `磁碟空間不足（${low.join('、')}，下限 ${DISK_MIN_FREE_GB} GB）` };
+  return { ok: true, detail: seen.join('、') };
+}
+
 const CHECK_LABELS = {
   api: '後端服務',
   restarts: 'PM2 重啟',
   backup: '資料庫備份',
+  disk: '磁碟空間',
 };
 
 function failuresBeforeAlert(name) {
@@ -205,66 +226,6 @@ function buildMail(events) {
   return { subject, text: lines.join('\n') };
 }
 
-const LINE_MULTICAST_URL = 'https://api.line.me/v2/bot/message/multicast';
-const LINE_TEXT_MAX = 5000;
-
-function listEnv(name) {
-  return String(process.env[name] || '').split(',').map((s) => s.trim()).filter(Boolean);
-}
-
-function configuredChannels() {
-  const channels = [];
-  if (process.env.OPS_ALERT_LINE_CHANNEL_TOKEN && listEnv('OPS_ALERT_LINE_TO').length) channels.push('line');
-  if (listEnv('OPS_ALERT_EMAIL_TO').length) channels.push('email');
-  return channels;
-}
-
-async function sendLine({ subject, text }) {
-  const body = `${subject}\n\n${text}`.slice(0, LINE_TEXT_MAX);
-  const res = await fetch(LINE_MULTICAST_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${process.env.OPS_ALERT_LINE_CHANNEL_TOKEN.trim()}`,
-    },
-    body: JSON.stringify({ to: listEnv('OPS_ALERT_LINE_TO'), messages: [{ type: 'text', text: body }] }),
-    signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    const detail = await res.json().then((j) => j.message).catch(() => '');
-    throw new Error(`LINE 回應 HTTP ${res.status}${detail ? ` ${detail}` : ''}`);
-  }
-}
-
-async function sendEmail({ subject, text }) {
-  const user = process.env.GMAIL_USER;
-  const pass = String(process.env.GMAIL_PASS || '').replace(/\s+/g, '');
-  if (!user || !pass) throw new Error('GMAIL_USER / GMAIL_PASS 未設定');
-
-  const transport = nodemailer.createTransport({ service: 'gmail', auth: { user, pass } });
-  try {
-    await transport.sendMail({ from: user, to: listEnv('OPS_ALERT_EMAIL_TO').join(','), subject, text });
-  } finally {
-    transport.close();
-  }
-}
-
-const SENDERS = { line: sendLine, email: sendEmail };
-
-/** 對所有已設定的管道送出；任一成功即回傳，全部失敗才丟錯。 */
-async function notify(message) {
-  const channels = configuredChannels();
-  if (!channels.length) {
-    throw new Error('沒有設定通知管道（OPS_ALERT_LINE_CHANNEL_TOKEN + OPS_ALERT_LINE_TO，或 OPS_ALERT_EMAIL_TO）');
-  }
-  const results = await Promise.allSettled(channels.map((c) => SENDERS[c](message)));
-  const report = channels.map((c, i) => (
-    results[i].status === 'fulfilled' ? `${c}=sent` : `${c}=failed(${results[i].reason.message})`
-  )).join(' ');
-  if (results.every((r) => r.status === 'rejected')) throw new Error(report);
-  return report;
-}
-
 async function main() {
   const args = new Set(process.argv.slice(2));
   const dryRun = args.has('--dry-run');
@@ -283,6 +244,7 @@ async function main() {
     api: await checkApi(),
     restarts: countPm2Exits(state),
     backup: checkBackup(),
+    disk: checkDisk(),
   };
   const summary = Object.entries(results)
     .map(([name, r]) => `${name}=${r.unknown ? 'skip' : r.ok ? 'ok' : 'FAIL'}`)
@@ -326,4 +288,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { evaluate, buildMail, countPm2Exits, checkBackup, notify };
+module.exports = { evaluate, buildMail, countPm2Exits, checkBackup, checkDisk, notify };

@@ -5,7 +5,11 @@ const { Op } = require('sequelize');
 const { sequelize, LearningJourneyOperationRun } = require('../models');
 const { syncEwlReservations } = require('../services/learningJourney/ewlSyncService');
 const operationRuns = require('../services/learningJourney/learningJourneyOperationRunService');
+const opsAlerts = require('../services/opsAlertService');
 const { TAIPEI_TIME_ZONE } = require('../utils/time');
+
+const ALERT_KEY = 'job:ewl-daily-sync';
+const ALERT_LABEL = '學習有伴每日同步';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -112,12 +116,18 @@ async function runScheduledEwlSync(logger) {
       + ` updated=${result.updated} reconciled=${result.reconciled || 0}`
       + ` errors=${result.errorCount}`
     );
+    if (result.errorCount > 0) {
+      opsAlerts.raise(ALERT_KEY, ALERT_LABEL, `同步完成但有 ${result.errorCount} 筆錯誤（共 ${result.fetched} 筆），請到後台「資料維運紀錄」查看這次執行紀錄。`);
+    } else {
+      opsAlerts.resolve(ALERT_KEY, `同步完成，${result.fetched} 筆沒有錯誤。`);
+    }
     return { skipped: false, result };
   } catch (error) {
     await operationRuns.markFailed(run, {
       errorCode: 'EWL_SYNC_FAILED',
       errorMessage: error && error.message ? error.message : String(error),
     }).catch(() => {});
+    opsAlerts.raise(ALERT_KEY, ALERT_LABEL, `同步失敗（EWL_SYNC_FAILED），學習有伴的預約與出席資料沒有更新。`);
     throw error;
   } finally {
     await releaseLock();
