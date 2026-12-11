@@ -593,8 +593,9 @@ async function studentTask(studentId) {
   const member = await ProficiencySurveyMember.findOne({
     where: { surveyId: survey.id, studentId: sid, removedAt: null },
   });
+  // 不在這期名單上就不回調查內容。帳號頁因此不會出現入口，直接開網址也看不到調查名稱。
   if (!member) {
-    return { survey: presentSurvey(survey), member: null, submission: null, files: [], examTypes: EXAM_TYPES };
+    return { survey: null, member: null, submission: null, files: [] };
   }
   const submission = await ProficiencySurveySubmission.findOne({
     where: { memberId: member.id },

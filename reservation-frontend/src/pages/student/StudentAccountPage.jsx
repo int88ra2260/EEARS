@@ -14,6 +14,7 @@ import { saveStudentSession } from '../../utils/studentSession';
 import { fetchMySemesterSurveys } from '../../services/surveyPublicApi';
 import { fetchMyStudentFeedbackAttention, STUDENT_FEEDBACK_SEEN_EVENT } from '../../services/studentFeedbackApi';
 import { fetchMyRewardAccounts } from '../../services/learningPartnerRewardAccountApi';
+import { getStudentProficiencySurvey } from '../../services/proficiencySurveyApi';
 import useCampusSso from '../../hooks/useCampusSso';
 import useStudentSession from '../../hooks/useStudentSession';
 import { useLanguage } from '../../context/LanguageContext';
@@ -214,6 +215,7 @@ export default function StudentAccountPage() {
   const [openPanel, setOpenPanel] = useState(null);
   const [feedbackAttention, setFeedbackAttention] = useState(0);
   const [rewardAccountShortcut, setRewardAccountShortcut] = useState(null);
+  const [proficiencyVisible, setProficiencyVisible] = useState(false);
 
   const refreshFeedbackAttention = useCallback(() => {
     if (!student?.emailVerifiedAt) {
@@ -301,6 +303,24 @@ export default function StudentAccountPage() {
   }, [student?.emailVerifiedAt]);
 
   useEffect(() => {
+    if (!session?.token || !student?.emailVerifiedAt) {
+      setProficiencyVisible(false);
+      return undefined;
+    }
+    let cancelled = false;
+    getStudentProficiencySurvey(session.token)
+      .then((data) => {
+        if (!cancelled) setProficiencyVisible(Boolean(data?.member));
+      })
+      .catch(() => {
+        if (!cancelled) setProficiencyVisible(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.token, student?.emailVerifiedAt, student?.studentId]);
+
+  useEffect(() => {
     if (!student?.emailVerifiedAt) {
       setRewardAccountShortcut(null);
       return undefined;
@@ -364,7 +384,7 @@ export default function StudentAccountPage() {
     },
     links.reservations,
     links.record,
-    links.proficiency,
+    ...(proficiencyVisible ? [links.proficiency] : []),
     links.speaking,
     links.credit,
     ...(englishTestMode === 'hidden' ? [] : [englishTestMode === 'edit' ? links.bestepEdit : links.bestepRegister]),

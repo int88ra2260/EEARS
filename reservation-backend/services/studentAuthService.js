@@ -39,7 +39,7 @@ function normalizeStudentId(value) {
   return String(value || '').trim().toUpperCase();
 }
 
-/** 調查介面測試帳號。不走單一入口，改對 student_accounts 的密碼。 */
+/** 只有這個學號走本地密碼，用來測調查畫面。其他學號仍依單一入口開關。 */
 const LOCAL_TEST_STUDENT_IDS = new Set(['EMICENTER']);
 
 function isLocalTestStudentId(studentId) {
