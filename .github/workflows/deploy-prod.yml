@@ -86,3 +86,28 @@ jobs:
           try { pm2 status } catch { Write-Host $_ }
           Write-Host "=== pm2 logs (last 80) ==="
           try { pm2 logs eears-backend --lines 80 --nostream } catch { Write-Host $_ }
+
+      - name: Notify deploy failure
+        if: failure()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          $sha = $env:HEAD_SHA.Substring(0, 7)
+          node D:\EEARS\reservation-backend\scripts\ops-notify.js "[EEARS 告警] 自動部署失敗" "main $sha 部署失敗，正式機可能仍在舊版本或後端沒有起來。`n執行紀錄：$env:RUN_URL"
+
+  notify-ci-failed:
+    name: Notify when CI fails on main
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: [self-hosted, Windows, eears-prod]
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Notify CI failure
+        env:
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          $sha = $env:HEAD_SHA.Substring(0, 7)
+          node D:\EEARS\reservation-backend\scripts\ops-notify.js "[EEARS 告警] main 的 CI 失敗，沒有部署" "main $sha 的 CI 沒有通過，這次合併不會上線。`nCI 紀錄：$env:RUN_URL"

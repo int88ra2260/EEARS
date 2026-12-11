@@ -137,6 +137,29 @@ describe('ops watchdog notification channels', () => {
   });
 });
 
+describe('ops watchdog disk space', () => {
+  afterEach(() => {
+    delete process.env.OPS_WATCHDOG_DISK_MIN_FREE_GB;
+  });
+
+  it('passes when the disk has room', () => {
+    process.env.OPS_WATCHDOG_DISK_MIN_FREE_GB = '1';
+    const { checkDisk } = loadWatchdog();
+    const result = checkDisk([os.tmpdir()]);
+    expect(result.ok).toBe(true);
+    expect(result.detail).toMatch(/剩 [\d.]+ GB/);
+  });
+
+  it('fails when free space is under the limit', () => {
+    process.env.OPS_WATCHDOG_DISK_MIN_FREE_GB = '999999';
+    const { checkDisk } = loadWatchdog();
+    const result = checkDisk([os.tmpdir(), os.tmpdir()]);
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain('下限 999999 GB');
+    expect(result.detail.match(/只剩/g)).toHaveLength(1);
+  });
+});
+
 describe('ops watchdog PM2 restart counting', () => {
   let dir;
   let logFile;

@@ -34,7 +34,18 @@ cd reservation-backend; node scripts\ops-watchdog.js --test; cd ..
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ops\setup-watchdog.ps1
 ```
 
-每 5 分鐘檢查一次：`/api/health` 沒回應或資料庫異常（連續兩次才發）、兩次檢查間 PM2 重啟 3 次以上、最近備份超過 `BACKUP_HEALTH_MAX_AGE_HOURS`。異常開始與恢復各通知一次，未排除時每 6 小時再提醒。兩個管道都設定時各送一份，任一送出即算成功。執行紀錄在 `%LOCALAPPDATA%\EEARS\ops-watchdog.log`。
+每 5 分鐘檢查一次：`/api/health` 沒回應或資料庫異常（連續兩次才發）、兩次檢查間 PM2 重啟 3 次以上、最近備份超過 `BACKUP_HEALTH_MAX_AGE_HOURS`、後端或備份所在磁碟剩不到 `OPS_WATCHDOG_DISK_MIN_FREE_GB`（預設 10 GB）。異常開始與恢復各通知一次，未排除時每 6 小時再提醒。兩個管道都設定時各送一份，任一送出即算成功。執行紀錄在 `%LOCALAPPDATA%\EEARS\ops-watchdog.log`。
+
+同一組通知設定也用在：
+
+| 來源 | 何時通知 |
+|------|----------|
+| 後端（`services/opsAlertService.js`） | Gmail 暫時拒絕登入，或連續 5 封信寄送失敗；恢復寄送時再通知 |
+| 後端 | 活動自動檢查有活動沒完成，或整批沒執行；學習有伴每日同步失敗或有錯誤筆數 |
+| 後端 | 新學生回報（只含案件編號與類型）。`OPS_ALERT_STUDENT_FEEDBACK=false` 可關閉 |
+| `.github/workflows/deploy-prod.yml` | 自動部署失敗；`main` 的 CI 失敗導致沒有部署 |
+
+後端內部告警只記在記憶體，重啟後重新計算；後端整個掛掉由上面的外部監控負責。手動送一則通知：`node scripts\ops-notify.js "<標題>" "<內容>"`。
 
 LINE 設定（LINE Notify 已於 2025 年停止服務，改用官方帳號）：
 
