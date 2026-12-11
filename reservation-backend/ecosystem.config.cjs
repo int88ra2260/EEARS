@@ -17,6 +17,8 @@ module.exports = {
       instances: 1,
       exec_mode: 'fork',
       autorestart: true,
+      // Crash loops back off up to 15s between restarts instead of restarting every few seconds.
+      exp_backoff_restart_delay: 200,
       watch: false,
       max_memory_restart: '512M',
       time: true,

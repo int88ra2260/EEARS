@@ -27,6 +27,32 @@ pm2 save
 ```
 
 4. （建議）安裝 GitHub self-hosted runner，讓 `main` CI 通過後自動部署：見 [SELF_HOSTED_RUNNER.md](./SELF_HOSTED_RUNNER.md)
+5. 監控告警：在 `reservation-backend/.env` 設定 LINE（`OPS_ALERT_LINE_CHANNEL_TOKEN`、`OPS_ALERT_LINE_TO`）或 Email（`OPS_ALERT_EMAIL_TO`），送測試通知確認收得到，再以系統管理員註冊排程：
+
+```powershell
+cd reservation-backend; node scripts\ops-watchdog.js --test; cd ..
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ops\setup-watchdog.ps1
+```
+
+每 5 分鐘檢查一次：`/api/health` 沒回應或資料庫異常（連續兩次才發）、兩次檢查間 PM2 重啟 3 次以上、最近備份超過 `BACKUP_HEALTH_MAX_AGE_HOURS`。異常開始與恢復各通知一次，未排除時每 6 小時再提醒。兩個管道都設定時各送一份，任一送出即算成功。執行紀錄在 `%LOCALAPPDATA%\EEARS\ops-watchdog.log`。
+
+LINE 設定（LINE Notify 已於 2025 年停止服務，改用官方帳號）：
+
+1. 在 [LINE Official Account Manager](https://manager.line.biz/) 建立官方帳號，設定裡啟用 Messaging API。
+2. 到 [LINE Developers Console](https://developers.line.biz/console/) 該 channel 的「Messaging API」分頁發行 Channel access token（long-lived），填入 `OPS_ALERT_LINE_CHANNEL_TOKEN`。
+3. 「Basic settings」分頁的「Your user ID」填入 `OPS_ALERT_LINE_TO`，並用手機加這個官方帳號為好友。
+
+免費的輕用量方案每月 200 則推播，按收件人數計。超過額度 LINE 會拒送，所以建議同時設定 Email 當備援。
+
+## 執行帳號與寫入權限
+
+PM2 以一般權限執行。`D:\EEARS` 繼承的權限只讓 `Users` 讀取，後端要寫入的目錄必須另外給 `Users` 修改權限，目前是 `reservation-backend\uploads`、`data`、`private`。新增的上傳根目錄要比照設定（系統管理員執行）：
+
+```powershell
+icacls D:\EEARS\reservation-backend\<目錄> /grant "BUILTIN\Users:(OI)(CI)(M)"
+```
+
+用系統管理員身分手動建立的子目錄，若不在上述目錄底下，PM2 會寫不進去。
 
 ## GitHub 自動部署
 
@@ -101,6 +127,7 @@ IIS reverse proxy (public/web.config)
 | `deploy.ps1` / `deploy.bat` | 正式部署 |
 | `restart-backend.ps1` / `.bat` | 只重啟後端 |
 | `setup-pm2.ps1` / `.bat` | 一次性程序註冊 |
+| `setup-watchdog.ps1` | 註冊監控告警排程（`reservation-backend/scripts/ops-watchdog.js`） |
 | `SELF_HOSTED_RUNNER.md` | 生產機 GitHub runner 一次性設定 |
 | `../reservation-backend/ecosystem.config.cjs` | PM2 程序定義 |
 | `../../.github/workflows/deploy-prod.yml` | CI 成功後自動拉碼部署 |
