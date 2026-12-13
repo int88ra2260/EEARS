@@ -74,6 +74,20 @@ describe('class credit allocation nav', () => {
   });
 });
 
+describe('survey reviewer nav', () => {
+  it('only shows the proficiency survey', () => {
+    const profile = buildAccessProfile(staffToken('survey_reviewer'), 'office_staff');
+    const ctx = buildNavContextFromAccessProfile(profile);
+    const visible = filterVisibleNav(ADMIN_NAV_SECTIONS, ctx);
+    expect(visible.map((section) => section.id)).toEqual(['learning-outcomes']);
+    const leaves = visible.flatMap((section) => (section.children || []).map((child) => child.id));
+    expect(leaves).toEqual(['proficiency-survey']);
+    expect(canAccessAdminRoute(profile, '/admin/proficiency-surveys')).toBe(true);
+    expect(canAccessAdminRoute(profile, '/admin/account/reset')).toBe(false);
+    expect(canAccessAdminRoute(profile, '/admin/account')).toBe(false);
+  });
+});
+
 describe('getAdminRoleHomeLabel', () => {
   it('matches role-specific copy', () => {
     expect(getAdminRoleHomeLabel({ role: 'leader' })).toBe('返回我的帶班場次');

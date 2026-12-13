@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Col, Form, Row, Spinner, Table } from 'react-bootstrap';
-import { Link, useOutletContext } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Col, Form, Modal, Row, Spinner, Table } from 'react-bootstrap';
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { buildAccessProfile, hasPermission } from '../../utils/accessControl';
 import { P } from '../../constants/permissions';
 import {
@@ -11,6 +11,7 @@ import {
   generateProficiencyRoster,
   getProficiencyMember,
   getProficiencySurvey,
+  ingestProficiencyMember,
   listProficiencyDepartments,
   listProficiencyMembers,
   listProficiencySurveys,
@@ -56,14 +57,6 @@ function unmappedSkillNames(exam) {
     .map(([skill]) => SKILL_LABEL[skill] || skill);
 }
 
-function focusSection(node) {
-  if (!node) return;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  node.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-  const target = node.matches?.('[data-scroll-focus]') ? node : node.querySelector('[data-scroll-focus]');
-  target?.focus({ preventScroll: true });
-}
-
 function ViewButton({ active, children, ...props }) {
   return (
     <Button size="sm" variant={active ? 'primary' : 'outline-secondary'} aria-pressed={active} {...props}>
@@ -76,6 +69,7 @@ const STATUS_LABEL = {
   not_submitted: '尚未填報',
   pending_review: '待審核',
   returned: '待補正',
+  dept_confirmed: '系所已確認',
   confirmed_score: '已確認有效成績',
   confirmed_none: '已確認尚未取得',
   ingest_failed: '入庫失敗',
@@ -94,19 +88,21 @@ function emptyForm(semester) {
 
 export default function ProficiencySurveyAdminPage() {
   const { token } = useOutletContext() || {};
+  const { surveyId: routeSurveyId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isDepartmentPage = Boolean(routeSurveyId);
+  const departmentKey = isDepartmentPage ? (searchParams.get('key') || '') : '';
   const profile = buildAccessProfile(token);
   const canManage = hasPermission(profile, P.CAN_MANAGE_PROFICIENCY_SURVEY);
   const [surveys, setSurveys] = useState([]);
   const [suggested, setSuggested] = useState('');
   const [rule, setRule] = useState('');
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(routeSurveyId ? Number(routeSurveyId) : null);
   const [detail, setDetail] = useState(null);
   const [members, setMembers] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
-  const [departmentKey, setDepartmentKey] = useState('');
+  const [departmentsOpen, setDepartmentsOpen] = useState(false);
   const [review, setReview] = useState(null);
-  const studentListRef = useRef(null);
-  const reviewRef = useRef(null);
   const [checks, setChecks] = useState({ identity: false, examMeta: false, scores: false, none: false });
   const [reason, setReason] = useState('');
   const [form, setForm] = useState(emptyForm(''));
@@ -125,13 +121,28 @@ export default function ProficiencySurveyAdminPage() {
   }, [token]);
 
   const loadDetail = useCallback(async (id) => {
+    if (canManage && !isDepartmentPage) {
+      const survey = await getProficiencySurvey(token, id);
+      setDetail(survey);
+      setMembers([]);
+      return;
+    }
     const [survey, roster] = await Promise.all([
       getProficiencySurvey(token, id),
       listProficiencyMembers(token, id, { status: statusFilter, department: departmentKey }),
     ]);
     setDetail(survey);
     setMembers(roster.items || []);
-  }, [token, statusFilter, departmentKey]);
+  }, [token, statusFilter, departmentKey, canManage, isDepartmentPage]);
+
+  useEffect(() => {
+    if (isDepartmentPage) {
+      setSelectedId(Number(routeSurveyId));
+      return;
+    }
+    const fromQuery = searchParams.get('survey');
+    if (fromQuery) setSelectedId(Number(fromQuery));
+  }, [isDepartmentPage, routeSurveyId, searchParams]);
 
   useEffect(() => {
     if (!token) return undefined;
@@ -176,58 +187,58 @@ export default function ProficiencySurveyAdminPage() {
   const onCreate = () => run(async () => {
     const created = await createProficiencySurvey(token, form);
     await loadList();
-    setDepartmentKey('');
     setReview(null);
     setSelectedId(created.id);
+    setSearchParams({ survey: String(created.id) });
     setMessage('已建立草稿。請產生名單後再發布。');
   });
 
   const openReview = async (member) => {
     setError('');
-    const sameStudent = review?.member?.id === member.id;
     const data = await getProficiencyMember(token, selectedId, member.id);
     setReview(data);
     setChecks({ identity: false, examMeta: false, scores: false, none: false });
     setReason(data.submission?.returnReason || '');
-    if (sameStudent) focusSection(reviewRef.current);
   };
-
-  const viewDepartment = (row) => {
-    setReview(null);
-    setDepartmentKey(row.key);
-    window.requestAnimationFrame(() => focusSection(studentListRef.current));
-  };
-
-  useEffect(() => {
-    if (!review?.member?.id) return undefined;
-    focusSection(reviewRef.current);
-    return undefined;
-  }, [review?.member?.id]);
 
   if (loading) return <div className="text-center py-5"><Spinner animation="border" /></div>;
 
   const summary = detail?.summary;
+  const showStudentList = isDepartmentPage || !canManage;
   const reviewOpen = canManage || !detail?.survey?.reviewEnd || taipeiToday() <= detail.survey.reviewEnd;
   const activeDepartmentName = (summary?.departments || []).find((row) => row.key === departmentKey)?.name || '這個系所';
   const reviewHint = !review?.submission
     ? '這位學生還沒有填報。'
-    : ['pending_review', 'ingest_failed'].includes(review.member.status)
-      ? '請核對下面的填報內容。通過或退回後，名單上的狀態會跟著更新。'
+    : review.member.status === 'pending_review'
+      ? '請核對下面的填報內容。確認後只更新名單狀態，中心入庫才會寫入英檢成績。'
+    : review.member.status === 'dept_confirmed'
+      ? '系所已確認。中心入庫後才會寫入英檢成績。'
       : '這是已送出的填報內容。';
   const hasScore = Boolean(review?.submission?.hasScore);
   const approveReady = hasScore
     ? Boolean(checks.identity && checks.examMeta && checks.scores)
     : Boolean(checks.identity && checks.none);
   const returnReady = reason.trim().length > 0;
+  const reviewIndex = members.findIndex((row) => row.id === review?.member?.id);
+  const confirmLabel = '確認通過';
+  const returnLabel = canManage ? '退回補正' : '退回請學生修正';
+  const canIngest = canManage && hasScore && ['dept_confirmed', 'ingest_failed'].includes(review?.member?.status);
+  const showReviewActions = reviewOpen && review?.member?.status === 'pending_review';
+  const showReturn = reviewOpen && ['pending_review', 'dept_confirmed', 'ingest_failed'].includes(review?.member?.status);
+  const openNeighbor = (offset) => {
+    const next = members[reviewIndex + offset];
+    if (!next) return;
+    openReview(next).catch((err) => setError(err.message));
+  };
 
   return (
     <div className="container-fluid py-3">
       <h1 className="h3">英語能力調查</h1>
-      {canManage ? (
+      {canManage && !isDepartmentPage ? (
         <>
           <p className="text-muted">
-            名單來自該學期在學名冊，只含 25 個系所裡完全沒有有效英檢成績的學生。
-            審核通過的成績寫入正式英檢紀錄。CEFR 由系統對照，學生不能自填。群體與技能比較要等下次分析快照重建才會看到新成績。
+            名單來自該學期在學名冊，只含 25 個系所裡沒有有效英檢成績的本國學生。
+            系所確認後，中心入庫才會寫入正式英檢紀錄。CEFR 由系統對照，學生不能自填。
           </p>
           {rule ? <p className="small text-muted">{rule}</p> : null}
         </>
@@ -235,6 +246,13 @@ export default function ProficiencySurveyAdminPage() {
       {error ? <Alert variant="danger">{error}</Alert> : null}
       {message ? <Alert variant="success">{message}</Alert> : null}
 
+      {isDepartmentPage ? (
+        <p className="mb-3">
+          <Link to={`/admin/proficiency-surveys?survey=${routeSurveyId}`}>回到調查總表</Link>
+        </p>
+      ) : null}
+
+      {!isDepartmentPage ? (
       <div className="d-flex flex-wrap gap-2 mb-3">
         {surveys.map((item) => (
           <Button
@@ -242,18 +260,19 @@ export default function ProficiencySurveyAdminPage() {
             size="sm"
             variant={selectedId === item.id ? 'primary' : 'outline-secondary'}
             onClick={() => {
-              setDepartmentKey('');
               setStatusFilter('');
               setReview(null);
               setSelectedId(item.id);
+              setSearchParams({ survey: String(item.id) });
             }}
           >
             {item.name}（{item.status === 'draft' ? '草稿' : item.status === 'published' ? '進行中' : '已結案'}）
           </Button>
         ))}
       </div>
+      ) : null}
 
-      {canManage ? (
+      {canManage && !isDepartmentPage ? (
         <div className="border rounded p-3 mb-4">
           <h2 className="h5">建立新一期調查</h2>
           <Row className="g-2">
@@ -293,7 +312,7 @@ export default function ProficiencySurveyAdminPage() {
           <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
             <h2 className="h5 mb-0">{detail.survey.name}</h2>
             <span className="text-muted">學生 {detail.survey.studentStart}–{detail.survey.studentEnd}，系所審核至 {detail.survey.reviewEnd}</span>
-            {canManage && detail.survey.status === 'draft' ? (
+            {canManage && !isDepartmentPage && detail.survey.status === 'draft' ? (
               <>
                 <Button size="sm" variant="outline-primary" disabled={busy} onClick={() => run(async () => {
                   const roster = await generateProficiencyRoster(token, selectedId);
@@ -314,7 +333,7 @@ export default function ProficiencySurveyAdminPage() {
                 </Button>
               </>
             ) : null}
-            {canManage && detail.survey.status === 'published' ? (
+            {canManage && !isDepartmentPage && detail.survey.status === 'published' ? (
               <>
                 <Button size="sm" variant="outline-primary" disabled={busy} onClick={() => run(async () => {
                   const result = await notifyProficiencyDepartments(token, selectedId, {});
@@ -335,10 +354,21 @@ export default function ProficiencySurveyAdminPage() {
                 </Button>
               </>
             ) : null}
-            {canManage ? <Link to="/admin/learning-analytics/cohorts">查看群體與技能比較</Link> : null}
+            {canManage && !isDepartmentPage ? (
+              <Button size="sm" variant="outline-secondary" onClick={() => setDepartmentsOpen((value) => !value)}>
+                {departmentsOpen ? '收合系所承辦人' : '系所承辦人'}
+              </Button>
+            ) : null}
           </div>
+          {canManage && !isDepartmentPage && departmentsOpen ? (
+            <DepartmentEditor token={token} rows={departments} setRows={setDepartments} onError={setError} open />
+          ) : null}
 
-          {summary ? (
+          {isDepartmentPage ? (
+            <h2 className="h5">{activeDepartmentName}</h2>
+          ) : null}
+
+          {!isDepartmentPage && summary ? (
             <Row className="g-2 mb-3">
               {[
                 ['應調查', summary.total],
@@ -349,7 +379,7 @@ export default function ProficiencySurveyAdminPage() {
                 ['待審核', summary.pendingReview],
                 ['待補正', summary.returned],
                 ['入庫失敗', summary.ingestFailed],
-              ].map(([label, value]) => (
+              ].filter(([label]) => canManage || (label !== '已入庫' && label !== '入庫失敗')).map(([label, value]) => (
                 <Col key={label} xs={6} md={3}>
                   <div className="border rounded p-2">
                     <div className="small text-muted">{label}</div>
@@ -360,6 +390,7 @@ export default function ProficiencySurveyAdminPage() {
             </Row>
           ) : null}
 
+          {!isDepartmentPage ? (
           <Table size="sm" responsive>
             <thead>
               <tr>
@@ -371,32 +402,49 @@ export default function ProficiencySurveyAdminPage() {
               </tr>
             </thead>
             <tbody>
-              {(summary?.departments || []).map((row) => {
-                const viewing = canManage && departmentKey === row.key;
-                return (
-                  <tr key={row.key} className={viewing ? 'table-primary' : undefined}>
-                    <td>{row.name}</td>
-                    <td>{row.total}</td>
-                    <td>{row.confirmed}</td>
-                    <td>{row.fillRate}%</td>
-                    {canManage ? (
-                      <td>
-                        <ViewButton active={viewing} onClick={() => viewDepartment(row)}>
-                          {viewing ? '查看中' : '查看'}
-                        </ViewButton>
-                      </td>
-                    ) : null}
-                  </tr>
-                );
-              })}
+              {(summary?.departments || []).map((row) => (
+                <tr key={row.key}>
+                  <td>{row.name}</td>
+                  <td>{row.total}</td>
+                  <td>{row.confirmed}</td>
+                  <td>{row.fillRate}%</td>
+                  {canManage ? (
+                    <td>
+                      <Link
+                        className="btn btn-sm btn-outline-secondary"
+                        to={`/admin/proficiency-surveys/${selectedId}/department?key=${encodeURIComponent(row.key)}`}
+                      >
+                        查看
+                      </Link>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
             </tbody>
           </Table>
+          ) : null}
 
-          <div
-            ref={studentListRef}
-            className="mb-4"
-            style={{ scrollMarginTop: '5rem' }}
-          >
+          {canManage && !showStudentList && detail.survey.status !== 'closed' ? (
+            <Form
+              className="d-flex gap-2 mb-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const studentId = event.target.studentId.value;
+                run(async () => {
+                  await addProficiencyMember(token, selectedId, studentId);
+                  event.target.reset();
+                  setMessage('已加入名單。');
+                  await loadDetail(selectedId);
+                });
+              }}
+            >
+              <Form.Control size="sm" name="studentId" placeholder="手動加入學號" />
+              <Button size="sm" type="submit">加入</Button>
+            </Form>
+          ) : null}
+
+          {showStudentList ? (
+          <div className="mb-4">
           <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
             <h2 className="h5 mb-0" tabIndex={-1} data-scroll-focus>學生名單</h2>
             <Form.Select
@@ -429,30 +477,70 @@ export default function ProficiencySurveyAdminPage() {
               </Form>
             ) : null}
           </div>
-          {canManage && departmentKey ? (
-            <Alert variant="info" className="d-flex flex-wrap gap-2 justify-content-between align-items-center">
-              <span>
-                正在查看{activeDepartmentName}的學生，共 {members.length} 人。下面這份名單已依這個系所篩選。
-              </span>
-              <Button size="sm" variant="outline-primary" onClick={() => setDepartmentKey('')}>顯示全部系所</Button>
-            </Alert>
-          ) : null}
 
+          <Table size="sm" responsive hover>
+            <thead>
+              <tr>
+                <th>學號</th>
+                <th>姓名</th>
+                <th>年級</th>
+                <th>系所</th>
+                <th>狀態</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {members.length ? members.map((row) => {
+                const needsReview = row.status === 'pending_review';
+                const needsIngest = canManage && (row.status === 'dept_confirmed' || row.status === 'ingest_failed');
+                const viewing = review?.member?.id === row.id;
+                const actionLabel = viewing
+                  ? (needsReview ? '審核中' : needsIngest ? '入庫中' : '查看中')
+                  : (needsReview ? '審核' : needsIngest ? '入庫' : '查看');
+                return (
+                  <tr
+                    key={row.id}
+                    id={`proficiency-member-${row.id}`}
+                    className={viewing ? 'table-primary' : undefined}
+                    tabIndex={-1}
+                    data-scroll-focus={viewing ? true : undefined}
+                    style={{ scrollMarginTop: '5rem' }}
+                  >
+                    <td>{row.studentId}</td>
+                    <td>{row.studentName}</td>
+                    <td>{row.grade ? `大${['', '一', '二', '三', '四', '五', '六', '七'][row.grade] || row.grade}` : ''}</td>
+                    <td>{row.departmentName}</td>
+                    <td>{STATUS_LABEL[row.status] || row.status}</td>
+                    <td>
+                      <ViewButton
+                        active={viewing}
+                        onClick={() => openReview(row).catch((err) => setError(err.message))}
+                      >
+                        {actionLabel}
+                      </ViewButton>
+                    </td>
+                  </tr>
+                );
+              }) : (
+                <tr>
+                  <td colSpan={6} className="text-muted">這個條件下沒有學生。</td>
+                </tr>
+              )}
+            </tbody>
+          </Table>
+          </div>
+          ) : null}
+        </>
+      ) : null}
+
+      <Modal show={Boolean(review)} onHide={() => setReview(null)} size="lg" scrollable centered>
+        <Modal.Header closeButton>
+          <Modal.Title>{review ? `${review.member.studentName} ${review.member.studentId}` : '學生填報'}</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
           {review ? (
-            <div ref={reviewRef} className="border border-primary rounded p-3 mb-3 bg-white" style={{ scrollMarginTop: '5rem' }}>
-              <div className="d-flex flex-wrap gap-2 justify-content-between align-items-start">
-                <div>
-                  <div className="small text-primary">學生填報</div>
-                  <h3 className="h5" tabIndex={-1} data-scroll-focus>{review.member.studentName} {review.member.studentId}</h3>
-                  <p className="small text-muted mb-2">{reviewHint}</p>
-                </div>
-                <div className="d-flex gap-2">
-                  <Button size="sm" variant="outline-secondary" onClick={() => focusSection(document.getElementById(`proficiency-member-${review.member.id}`))}>
-                    回到名單中的這一位
-                  </Button>
-                  <Button size="sm" variant="outline-secondary" onClick={() => setReview(null)}>關閉</Button>
-                </div>
-              </div>
+            <>
+              <p className="small text-muted">{reviewHint}</p>
               {!review.submission ? <p className="mb-0">尚未填報。</p> : (
                 <>
                   <p>{review.submission.hasScore ? '學生回報有成績' : '學生回報尚未取得成績'}</p>
@@ -483,10 +571,10 @@ export default function ProficiencySurveyAdminPage() {
                       </Button>
                     ))}
                   </div>
-                  {reviewOpen && ['pending_review', 'ingest_failed'].includes(review.member.status) ? (
+                  {showReviewActions ? (
                     <>
                       <Form.Check id="proficiency-check-identity" label="學生身分與成績單相符" checked={checks.identity} onChange={(event) => setChecks({ ...checks, identity: event.target.checked })} />
-                      {review.submission.hasScore ? (
+                      {hasScore ? (
                         <>
                           <Form.Check id="proficiency-check-exam" label="英檢種類及測驗日期正確" checked={checks.examMeta} onChange={(event) => setChecks({ ...checks, examMeta: event.target.checked })} />
                           <Form.Check id="proficiency-check-scores" label="原始成績與系統對照的 CEFR 正確" checked={checks.scores} onChange={(event) => setChecks({ ...checks, scores: event.target.checked })} />
@@ -496,9 +584,13 @@ export default function ProficiencySurveyAdminPage() {
                       )}
                       {!approveReady ? (
                         <p id="proficiency-approve-hint" className="small text-muted mt-2 mb-0">
-                          {hasScore ? '三項都勾選後才能確認通過。' : '兩項都勾選後才能確認。'}
+                          {hasScore ? `三項都勾選後才能${confirmLabel}。` : '兩項都勾選後才能確認。'}
                         </p>
                       ) : null}
+                    </>
+                  ) : null}
+                  {showReturn ? (
+                    <>
                       <Form.Control
                         id="proficiency-return-reason"
                         className="my-2"
@@ -508,9 +600,13 @@ export default function ProficiencySurveyAdminPage() {
                         onChange={(event) => setReason(event.target.value)}
                       />
                       {!returnReady ? (
-                        <p id="proficiency-return-hint" className="small text-muted mb-2">退回補正前要填寫原因。</p>
+                        <p id="proficiency-return-hint" className="small text-muted mb-2">退回前要填寫原因。</p>
                       ) : null}
-                      <div className="d-flex gap-2">
+                    </>
+                  ) : null}
+                  {showReviewActions || showReturn || canIngest ? (
+                    <div className="d-flex flex-wrap gap-2">
+                      {showReviewActions ? (
                         <Button
                           variant="success"
                           disabled={busy || !approveReady}
@@ -518,18 +614,34 @@ export default function ProficiencySurveyAdminPage() {
                           onClick={() => run(async () => {
                             const data = await approveProficiencyMember(token, selectedId, review.member.id, { checks });
                             setReview(data);
+                            setMessage(hasScore
+                              ? '已確認。中心入庫後才會寫入英檢成績。'
+                              : '已確認這位學生尚未取得成績。');
+                            await loadDetail(selectedId);
+                          })}
+                        >
+                          {confirmLabel}
+                        </Button>
+                      ) : null}
+                      {canIngest ? (
+                        <Button
+                          variant="success"
+                          disabled={busy}
+                          onClick={() => run(async () => {
+                            const data = await ingestProficiencyMember(token, selectedId, review.member.id);
+                            setReview(data);
                             if (data.member.status === 'ingest_failed') {
                               setError(data.submission?.ingestError || '沒有寫入正式成績。');
                             } else {
-                              setMessage(canManage
-                                ? '已確認。有成績者已寫入英檢紀錄，分析頁要等快照重建。'
-                                : '已確認。');
+                              setMessage('已寫入英檢成績。分析頁要等快照重建。');
                             }
                             await loadDetail(selectedId);
                           })}
                         >
-                          確認通過{review.submission.hasScore ? '並入庫' : ''}
+                          入庫
                         </Button>
+                      ) : null}
+                      {showReturn ? (
                         <Button
                           variant="outline-danger"
                           disabled={busy || !returnReady}
@@ -541,89 +653,41 @@ export default function ProficiencySurveyAdminPage() {
                             await loadDetail(selectedId);
                           })}
                         >
-                          退回補正
+                          {returnLabel}
                         </Button>
-                      </div>
-                    </>
+                      ) : null}
+                    </div>
                   ) : null}
                   {review.submission.ingestError ? <Alert className="mt-2 mb-0" variant="warning">{review.submission.ingestError}</Alert> : null}
                 </>
               )}
-            </div>
+            </>
           ) : null}
-
-          <Table size="sm" responsive hover>
-            <thead>
-              <tr>
-                <th>學號</th>
-                <th>姓名</th>
-                <th>年級</th>
-                <th>系所</th>
-                <th>狀態</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {members.length ? members.map((row) => {
-                const actionable = row.status === 'pending_review' || row.status === 'ingest_failed';
-                const viewing = review?.member?.id === row.id;
-                return (
-                  <tr
-                    key={row.id}
-                    id={`proficiency-member-${row.id}`}
-                    className={viewing ? 'table-primary' : undefined}
-                    tabIndex={-1}
-                    data-scroll-focus={viewing ? true : undefined}
-                    style={{ scrollMarginTop: '5rem' }}
-                  >
-                    <td>{row.studentId}</td>
-                    <td>{row.studentName}</td>
-                    <td>{row.grade ? `大${['', '一', '二', '三', '四', '五', '六', '七'][row.grade] || row.grade}` : ''}</td>
-                    <td>{row.departmentName}</td>
-                    <td>{STATUS_LABEL[row.status] || row.status}</td>
-                    <td>
-                      <ViewButton
-                        active={viewing}
-                        onClick={() => openReview(row).catch((err) => setError(err.message))}
-                      >
-                        {viewing ? (actionable ? '審核中' : '查看中') : (actionable ? '審核' : '查看')}
-                      </ViewButton>
-                    </td>
-                  </tr>
-                );
-              }) : (
-                <tr>
-                  <td colSpan={6} className="text-muted">這個條件下沒有學生。</td>
-                </tr>
-              )}
-            </tbody>
-          </Table>
+        </Modal.Body>
+        <Modal.Footer className="justify-content-between">
+          <div className="d-flex gap-2">
+            <Button size="sm" variant="outline-secondary" disabled={reviewIndex <= 0} onClick={() => openNeighbor(-1)}>上一位</Button>
+            <Button size="sm" variant="outline-secondary" disabled={reviewIndex < 0 || reviewIndex >= members.length - 1} onClick={() => openNeighbor(1)}>下一位</Button>
           </div>
-        </>
-      ) : null}
+          <span className="small text-muted">{reviewIndex >= 0 ? `${reviewIndex + 1} / ${members.length}` : ''}</span>
+          <Button size="sm" variant="outline-secondary" onClick={() => setReview(null)}>關閉</Button>
+        </Modal.Footer>
+      </Modal>
 
-      {canManage ? (
-        <DepartmentEditor token={token} rows={departments} setRows={setDepartments} onError={setError} />
-      ) : null}
     </div>
   );
 }
 
-function DepartmentEditor({ token, rows, setRows, onError }) {
-  const [open, setOpen] = useState(false);
+function DepartmentEditor({ token, rows, setRows, onError, open }) {
   useEffect(() => {
     if (!open) return undefined;
     listProficiencyDepartments(token).then((data) => setRows(data.items || [])).catch((err) => onError(err.message));
     return undefined;
   }, [open, token, setRows, onError]);
 
+  if (!open) return null;
   return (
-    <div className="mt-4">
-      <Button size="sm" variant="outline-secondary" onClick={() => setOpen((value) => !value)}>
-        {open ? '收合系所承辦人' : '系所承辦人'}
-      </Button>
-      {open ? (
-        <Table size="sm" className="mt-2">
+    <Table size="sm" className="mb-3">
           <thead>
             <tr>
               <th>代碼</th>
@@ -642,9 +706,7 @@ function DepartmentEditor({ token, rows, setRows, onError }) {
               />
             ))}
           </tbody>
-        </Table>
-      ) : null}
-    </div>
+    </Table>
   );
 }
 

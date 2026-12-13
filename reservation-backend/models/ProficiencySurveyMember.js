@@ -16,6 +16,7 @@ const ProficiencySurveyMember = sequelize.define('ProficiencySurveyMember', {
       'not_submitted',
       'pending_review',
       'returned',
+      'dept_confirmed',
       'confirmed_score',
       'confirmed_none',
       'ingest_failed',

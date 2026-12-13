@@ -63,6 +63,10 @@ export function approveProficiencyMember(token, surveyId, memberId, body) {
   });
 }
 
+export function ingestProficiencyMember(token, surveyId, memberId) {
+  return request(token, `${ADMIN}/${surveyId}/members/${memberId}/ingest`, { method: 'POST' });
+}
+
 export function returnProficiencyMember(token, surveyId, memberId, body) {
   return request(token, `${ADMIN}/${surveyId}/members/${memberId}/return`, {
     method: 'POST',

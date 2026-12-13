@@ -162,6 +162,7 @@ export function isNavItemVisible(visibility, c) {
       ));
     }
     case 'accountNav':
+      if (c?.accessProfile?.staffLevel === 'survey_reviewer') return false;
       if (c?.accessProfile?.permissionSet?.has(P.CAN_MANAGE_ACCOUNTS)) return true;
       return !!c?.accessProfile?.role;
     default:

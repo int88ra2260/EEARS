@@ -32,6 +32,8 @@ const {
   compactName,
   examTypeOf,
   isAutoCandidate,
+  isDomesticSurveyStudent,
+  matchesSurveyCohort,
   matchDepartment,
   surveyGrade,
   todayTaipei,
@@ -43,10 +45,10 @@ const UPLOAD_DIR = path.resolve(__dirname, '../../private/proficiency-surveys');
 const ALLOWED_EXT = new Set(['.pdf', '.jpg', '.jpeg', '.png']);
 const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const MAX_FILES = 3;
-const SUBMITTED = new Set(['pending_review', 'returned', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
-const CONFIRMED = new Set(['confirmed_score', 'confirmed_none']);
-const LOCKED = new Set(['pending_review', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
-const CLOSE_BLOCKING = ['pending_review', 'returned', 'ingest_failed'];
+const SUBMITTED = new Set(['pending_review', 'returned', 'dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
+const CONFIRMED = new Set(['dept_confirmed', 'confirmed_score', 'confirmed_none']);
+const LOCKED = new Set(['pending_review', 'dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
+const CLOSE_BLOCKING = ['pending_review', 'returned', 'dept_confirmed', 'ingest_failed'];
 
 class SurveyError extends Error {
   constructor(status, code, message) {
@@ -243,13 +245,14 @@ async function skillSetsFor(studentIds) {
 async function buildAutoRoster(semesterId) {
   const snaps = await EtEnrollmentSnapshot.findAll({
     where: { semesterId, isActive: true },
-    attributes: ['studentId', 'grade', 'department', 'college'],
+    attributes: ['studentId', 'grade', 'department', 'college', 'isDomestic'],
   });
   const seen = new Set();
   const roster = [];
   for (const snap of snaps) {
     const studentId = String(snap.studentId || '').trim().toUpperCase();
-    if (!studentId || seen.has(studentId)) continue;
+    if (!studentId || seen.has(studentId) || !matchesSurveyCohort(semesterId, studentId)) continue;
+    if (!isDomesticSurveyStudent(snap.isDomestic)) continue;
     seen.add(studentId);
     roster.push({
       studentId,
@@ -363,7 +366,7 @@ async function closeSurvey(access, id) {
     where: { ...activeWhere(survey.id), status: { [Op.in]: CLOSE_BLOCKING } },
   });
   if (blocking) {
-    throw fail(409, 'CLOSE_BLOCKED', '還有待審核、待補正或入庫失敗，不能結案。未填報可以留下。');
+    throw fail(409, 'CLOSE_BLOCKED', '還有待審核、待補正、系所已確認尚未入庫，或入庫失敗，不能結案。未填報可以留下。');
   }
   await survey.update({ status: 'closed', closedAt: new Date() });
   await audit(survey.id, 'close', access.user);
@@ -868,7 +871,7 @@ async function approveMember(access, surveyId, memberId, body) {
   const submission = detail.submission
     ? await ProficiencySurveySubmission.findByPk(detail.submission.id)
     : null;
-  if (!submission || (member.status !== 'pending_review' && member.status !== 'ingest_failed')) {
+  if (!submission || member.status !== 'pending_review') {
     throw fail(409, 'NOT_REVIEWABLE', '這筆目前不能審核');
   }
   const checks = body?.checks || {};
@@ -893,6 +896,31 @@ async function approveMember(access, surveyId, memberId, body) {
   if (!checks.identity || !checks.examMeta || !checks.scores) {
     throw fail(400, 'CHECKS', '三項確認都要勾選才能通過');
   }
+  await sequelize.transaction(async (transaction) => {
+    await member.update({ status: 'dept_confirmed' }, { transaction });
+    await submission.update({
+      ingestStatus: 'none',
+      ingestError: null,
+      reviewNote: note,
+      reviewedAt: new Date(),
+      reviewedBy: actorName(access.user),
+    }, { transaction });
+  });
+  await audit(surveyId, 'dept_confirm', access.user, { studentId: member.studentId });
+  return memberDetail(access, surveyId, memberId);
+}
+
+async function ingestMember(access, surveyId, memberId) {
+  await requireManage(access);
+  const detail = await memberDetail(access, surveyId, memberId);
+  if (detail.survey.status !== 'published') throw fail(409, 'NOT_OPEN', '這期調查不在審核階段');
+  const member = await ProficiencySurveyMember.findByPk(detail.member.id);
+  const submission = detail.submission
+    ? await ProficiencySurveySubmission.findByPk(detail.submission.id)
+    : null;
+  if (!submission?.hasScore || !['dept_confirmed', 'ingest_failed'].includes(member.status)) {
+    throw fail(409, 'NOT_INGESTABLE', '這筆還沒有經系所確認，或沒有成績可入庫');
+  }
   try {
     await sequelize.transaction(async (transaction) => {
       await writeExams(member.studentId, submission.exams || [], detail.survey.semesterId, transaction);
@@ -900,7 +928,6 @@ async function approveMember(access, surveyId, memberId, body) {
       await submission.update({
         ingestStatus: 'ingested',
         ingestError: null,
-        reviewNote: note,
         reviewedAt: new Date(),
         reviewedBy: actorName(access.user),
       }, { transaction });
@@ -911,7 +938,6 @@ async function approveMember(access, surveyId, memberId, body) {
       await submission.update({
         ingestStatus: 'failed',
         ingestError: error.message,
-        reviewNote: note,
         reviewedAt: new Date(),
         reviewedBy: actorName(access.user),
       });
@@ -934,7 +960,7 @@ async function returnMember(access, surveyId, memberId, body) {
   const submission = detail.submission
     ? await ProficiencySurveySubmission.findByPk(detail.submission.id)
     : null;
-  if (!submission || !['pending_review', 'ingest_failed'].includes(member.status)) {
+  if (!submission || !['pending_review', 'dept_confirmed', 'ingest_failed'].includes(member.status)) {
     throw fail(409, 'NOT_REVIEWABLE', '這筆目前不能退回');
   }
   await member.update({ status: 'returned' });
@@ -1057,6 +1083,7 @@ module.exports = {
   addMember,
   addStudentFile,
   approveMember,
+  ingestMember,
   closeSurvey,
   createSurvey,
   deleteStudentFile,

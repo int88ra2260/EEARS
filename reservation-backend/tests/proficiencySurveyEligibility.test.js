@@ -3,7 +3,9 @@
 const {
   collectPresentSkills,
   isAutoCandidate,
+  isDomesticSurveyStudent,
   matchDepartment,
+  matchesSurveyCohort,
   skillIsPresent,
 } = require('../services/proficiencySurvey/eligibility');
 const { annotateExam, decideIngest, incomingSkillRows, mapIncomingExam, skillSignature } = require('../services/proficiencySurvey/ingestExam');
@@ -28,6 +30,27 @@ describe('proficiency survey roster rule', () => {
     ]);
     expect(isAutoCandidate(present)).toBe(false);
     expect([...present]).toEqual(['reading']);
+  });
+
+  it('keeps only the semester cohort prefixes and leaves other semesters unchanged', () => {
+    expect(matchesSurveyCohort('115-1', 'B129000001')).toBe(true);
+    expect(matchesSurveyCohort('115-2', 'b15')).toBe(true);
+    expect(matchesSurveyCohort('115-1', 'B119000001')).toBe(false);
+    expect(matchesSurveyCohort('115-2', 'B169000001')).toBe(false);
+    expect(matchesSurveyCohort('116-1', 'B139000001')).toBe(true);
+    expect(matchesSurveyCohort('116-2', 'B169000001')).toBe(true);
+    expect(matchesSurveyCohort('116-1', 'B129000001')).toBe(false);
+    expect(matchesSurveyCohort('116-2', 'B179000001')).toBe(false);
+    expect(matchesSurveyCohort('TEST', 'EMICENTER')).toBe(true);
+    expect(matchesSurveyCohort('114-1', 'B109000001')).toBe(true);
+  });
+
+  it('keeps domestic students and students without an identity flag, and drops non-domestic students', () => {
+    expect(isDomesticSurveyStudent(true)).toBe(true);
+    expect(isDomesticSurveyStudent(null)).toBe(true);
+    expect(isDomesticSurveyStudent(undefined)).toBe(true);
+    expect(isDomesticSurveyStudent(false)).toBe(false);
+    expect(isDomesticSurveyStudent(0)).toBe(false);
   });
 
   it('matches a department by code before the roster name', () => {

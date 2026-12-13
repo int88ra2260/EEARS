@@ -155,6 +155,13 @@ router.post('/:id/members/:memberId/approve', (req, res, next) => run(res, next,
   });
 }));
 
+router.post('/:id/members/:memberId/ingest', (req, res, next) => run(res, next, async () => {
+  res.json({
+    success: true,
+    data: await survey.ingestMember(req.surveyAccess, req.params.id, req.params.memberId),
+  });
+}));
+
 router.post('/:id/members/:memberId/return', (req, res, next) => run(res, next, async () => {
   res.json({
     success: true,

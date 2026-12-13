@@ -35,6 +35,15 @@ jest.mock('../../services/proficiencySurvey/surveyService', () => ({
     }
     return { id: 1 };
   }),
+  ingestMember: jest.fn(async (access) => {
+    if (!access.manage) {
+      const error = new Error('只有中心可以做這項操作');
+      error.status = 403;
+      error.code = 'FORBIDDEN';
+      throw error;
+    }
+    return { member: { status: 'confirmed_score' } };
+  }),
   ensureUploadDir: jest.fn(),
   storedFileName: jest.fn(() => null),
   ALLOWED_EXT: new Set(['.pdf']),
@@ -92,5 +101,22 @@ describe('proficiency survey auth', () => {
       });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('FORBIDDEN');
+  });
+
+  it('does not let a department reviewer ingest a score', async () => {
+    const res = await request(app())
+      .post('/api/admin/proficiency-surveys/2/members/1/ingest')
+      .set('x-user-role', 'office_staff')
+      .set('x-staff-level', 'survey_reviewer');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('FORBIDDEN');
+  });
+
+  it('lets the center call ingest', async () => {
+    const res = await request(app())
+      .post('/api/admin/proficiency-surveys/2/members/1/ingest')
+      .set('x-user-role', 'admin');
+    expect(res.status).toBe(200);
+    expect(res.body.data.member.status).toBe('confirmed_score');
   });
 });

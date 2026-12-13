@@ -677,6 +677,7 @@ function AppContent() {
               <Route path="learning-journey/operations" element={<LearningJourneyOperationsPage />} />
               <Route path="learning-journey/students/:studentId" element={<LearningJourneyStudentProfilePage />} />
               <Route path="speaking-diagnostic" element={<SpeakingDiagnosticAdminPage />} />
+              <Route path="proficiency-surveys/:surveyId/department" element={<ProficiencySurveyAdminPage />} />
               <Route path="proficiency-surveys" element={<ProficiencySurveyAdminPage />} />
               <Route path="learning-analytics" element={<LearningAnalyticsLayout />}>
                 <Route index element={<Navigate to="overview" replace />} />

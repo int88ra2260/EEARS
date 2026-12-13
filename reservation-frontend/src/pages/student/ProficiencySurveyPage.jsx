@@ -80,7 +80,7 @@ export default function ProficiencySurveyPage() {
   const status = task?.member?.status;
   const pastStudentDeadline = Boolean(today && task?.survey?.studentEnd && today > task.survey.studentEnd);
   const pastReviewDeadline = Boolean(today && task?.survey?.reviewEnd && today > task.survey.reviewEnd);
-  const locked = ['pending_review', 'confirmed_score', 'confirmed_none', 'ingest_failed'].includes(status)
+  const locked = ['pending_review', 'dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed'].includes(status)
     || (status === 'not_submitted' && pastStudentDeadline)
     || (status === 'returned' && pastReviewDeadline);
   const examTypes = task?.examTypes || [];
@@ -352,6 +352,8 @@ export default function ProficiencySurveyPage() {
                 ? '已過系所審核截止日，不能再送補正。'
                 : status === 'not_submitted' && pastStudentDeadline
                   ? '已過填報截止日，這筆維持未填報。'
+                  : status === 'dept_confirmed' || status === 'confirmed_score' || status === 'confirmed_none'
+                  ? '系所已確認，不能再修改。'
                   : '這筆已送出。系所審核完成前不能修改。'}
             </Alert>
           )}
@@ -366,6 +368,7 @@ function statusLabel(status) {
     not_submitted: '尚未填報',
     pending_review: '待審核',
     returned: '待補正',
+    dept_confirmed: '系所已確認',
     confirmed_score: '已確認有效成績',
     confirmed_none: '已確認尚未取得',
     ingest_failed: '入庫失敗',

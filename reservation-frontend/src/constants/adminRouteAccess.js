@@ -410,6 +410,12 @@ export const ADMIN_ROUTE_ACCESS = [
     anyPermissions: [P.CAN_MANAGE_PROFICIENCY_SURVEY, P.CAN_REVIEW_PROFICIENCY_SURVEY],
   },
   {
+    pattern: '/admin/proficiency-surveys/:surveyId/department',
+    label: '英語能力調查',
+    allowAdminOrExecutive: true,
+    anyPermissions: [P.CAN_MANAGE_PROFICIENCY_SURVEY, P.CAN_REVIEW_PROFICIENCY_SURVEY],
+  },
+  {
     pattern: '/admin/learning-analytics',
     label: '學習成效分析',
     allowAdminOrExecutive: true,
@@ -572,7 +578,7 @@ export const ADMIN_ROUTE_ACCESS = [
 
   { pattern: '/admin/accounts', label: '帳號管理', anyPermissions: [P.CAN_MANAGE_ACCOUNTS] },
   { pattern: '/admin/account', label: '帳號管理', anyPermissions: [P.CAN_MANAGE_ACCOUNTS] },
-  { pattern: '/admin/account/reset', label: '變更密碼', allowAuthenticated: true, denyWorkerLevels: ['event_ops'] },
+  { pattern: '/admin/account/reset', label: '變更密碼', allowAuthenticated: true, denyWorkerLevels: ['event_ops'], denyStaffLevels: ['survey_reviewer'] },
 ];
 
 function normalizePathname(pathname) {
