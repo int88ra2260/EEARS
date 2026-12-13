@@ -56,12 +56,11 @@ router.get('/class-credit-allocation', ...publicGuards, async (req, res, next) =
       });
     }
 
-    const data = await classCreditAllocationService.getStudentAllocationDashboard(
-      studentId,
-      semester,
-    );
+    const data = classCreditAllocationService.isClassCreditPreviewStudent(studentId)
+      ? classCreditAllocationService.previewClassCreditDashboard(studentId, semester)
+      : await classCreditAllocationService.getStudentAllocationDashboard(studentId, semester);
 
-    publicLookupAudit(req, {
+    if (!data.preview) publicLookupAudit(req, {
       action: 'class_credit_allocation_read',
       entityType: 'ClassCreditAllocation',
       entityId: 'public_lookup',
@@ -107,13 +106,12 @@ router.put('/class-credit-allocation', ...publicGuards, async (req, res, next) =
       });
     }
 
-    const data = await classCreditAllocationService.saveStudentAllocations(
-      studentId,
-      semester,
-      allocations,
-    );
+    const preview = classCreditAllocationService.isClassCreditPreviewStudent(studentId);
+    const data = preview
+      ? classCreditAllocationService.previewClassCreditDashboard(studentId, semester, allocations)
+      : await classCreditAllocationService.saveStudentAllocations(studentId, semester, allocations);
 
-    auditLogService.logAuditAsync({
+    if (!preview) auditLogService.logAuditAsync({
       module: 'class_credit',
       action: 'student_allocation_saved',
       entityType: 'ClassCreditAllocation',
@@ -130,7 +128,7 @@ router.put('/class-credit-allocation', ...publicGuards, async (req, res, next) =
       req,
     });
 
-    publicLookupAudit(req, {
+    if (!preview) publicLookupAudit(req, {
       action: 'class_credit_allocation_save',
       entityType: 'ClassCreditAllocation',
       entityId: 'public_lookup',

@@ -17,6 +17,7 @@ import {
 } from '../../utils/studentIdentityStorage';
 import { CLASS_DETAIL_SEMESTER_OPTIONS } from '../../utils/classDetailHelpers';
 import { getCurrentSemester } from '../../utils/semesterUtils';
+import useStudentSession from '../../hooks/useStudentSession';
 import { getEventTypeDisplayName } from '../../constants/eventTypeCatalog';
 import '../../styles/public-ui.css';
 import './ClassCreditAllocationPage.css';
@@ -58,6 +59,20 @@ function formatHours(h) {
   return String(Math.round(n * 100) / 100);
 }
 
+function formatAdjustmentTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
+}
+
 function formatRecordDate(iso) {
   const matched = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!matched) return iso || '—';
@@ -72,6 +87,7 @@ function creditStatusBadge(status, label) {
 }
 
 export default function ClassCreditAllocationPage() {
+  const sessionStudent = useStudentSession()?.student;
   const [navEnabled, setNavEnabled] = useState(null);
   const [student, setStudent] = useState(() => loadStoredStudent());
   const [form, setForm] = useState(() => loadStoredStudent() || {
@@ -87,6 +103,17 @@ export default function ClassCreditAllocationPage() {
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    if (String(sessionStudent?.studentId || '').trim().toUpperCase() !== 'EMICENTER') return;
+    const identity = {
+      studentId: 'EMICENTER',
+      studentName: sessionStudent.name || '測試帳號',
+      studentEmail: sessionStudent.email || '',
+    };
+    setForm(identity);
+    setStudent(identity);
+  }, [sessionStudent?.studentId, sessionStudent?.name, sessionStudent?.email]);
 
   useEffect(() => {
     let cancelled = false;
@@ -163,7 +190,9 @@ export default function ClassCreditAllocationPage() {
         next[c.classId] = String(c.allocatedHours ?? 0);
       });
       setDraftHours(next);
-      setSuccessMsg('已儲存課堂加分配置');
+      setSuccessMsg(data.preview
+        ? '這是測試畫面，配置沒有寫入資料庫。重新載入會回到原來的示範。'
+        : '已儲存課堂加分配置');
     } catch (e) {
       setError(e.message || '儲存失敗');
     } finally {
@@ -357,6 +386,11 @@ export default function ClassCreditAllocationPage() {
             </Col>
           </Row>
 
+          {dashboard.preview ? (
+            <Alert variant="secondary">
+              這是測試畫面。下面的活動和課程沒有寫入資料庫，重新載入會回到原來的示範。
+            </Alert>
+          ) : null}
           <Alert variant="info" className="small">
             簽到時若勾選「計入護照」，或現場登記「到場不計點」（未帶學生證），該場次不會進入待分配時數。英文寫作工坊已出席的場次，依實際時長計入總點數。
             本學期若只有一門課，系統會自動把全部可配置時數歸該課；多門課請自行拆分，逾期未配置時老師端會顯示「未配置」。
@@ -414,6 +448,48 @@ export default function ClassCreditAllocationPage() {
             </Card.Body>
           </Card>
 
+          {Array.isArray(dashboard.adjustments) ? (
+            <Card className="mb-3">
+              <Card.Header>時數調整</Card.Header>
+              <Card.Body className="p-0">
+                {dashboard.adjustments.length === 0 ? (
+                  <div className="p-4 text-muted">本學期沒有增加或扣除時數。</div>
+                ) : (
+                  <Table responsive className="mb-0 align-middle class-credit-stack">
+                    <thead className="table-light">
+                      <tr>
+                        <th>時間</th>
+                        <th>調整</th>
+                        <th>點數</th>
+                        <th>原因</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dashboard.adjustments.map((row) => (
+                        <tr key={row.id}>
+                          <td className="text-nowrap" data-label="時間">{formatAdjustmentTime(row.createdAt)}</td>
+                          <td data-label="調整">
+                            <Badge bg={Number(row.hours) < 0 ? 'danger' : 'success'}>
+                              {Number(row.hours) < 0 ? '扣除' : '增加'}
+                            </Badge>
+                            {row.scope === 'class' && row.className ? (
+                              <div className="small text-muted">{row.className}</div>
+                            ) : null}
+                          </td>
+                          <td data-label="點數">
+                            {Number(row.hours) < 0 ? '' : '+'}{row.points ?? 0} 點
+                            <div className="small text-muted">{formatHours(Math.abs(Number(row.hours) || 0))} 時</div>
+                          </td>
+                          <td data-label="原因">{row.note || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                )}
+              </Card.Body>
+            </Card>
+          ) : null}
+
           <Card>
             <Card.Header className="d-flex flex-wrap justify-content-between align-items-center gap-2">
               <span>本學期課程</span>
@@ -464,12 +540,12 @@ export default function ClassCreditAllocationPage() {
                           ) : null}
                         </td>
                         <td data-label="計點">
-                          {dashboard.canEdit}
+                          {dashboard.canEdit
                             ? Math.round((Number(draftHours[c.classId]) || 0) * 20) / 10
                             : (c.displayPoints ?? c.allocatedPoints)}
                         </td>
                         <td data-label="狀態">
-                          {c.allocationStatusLabel}
+                          {c.allocationStatusLabel
                             ? <Badge bg="secondary">{c.allocationStatusLabel}</Badge>
                             : (dashboard.autoAllocated ? <Badge bg="success">自動歸屬</Badge> : '—')}
                         </td>

@@ -296,6 +296,11 @@ export default function AdminClassCreditAllocationPage() {
                 <h5 className="mb-0">調整總時數</h5>
               </Card.Header>
               <Card.Body>
+                {result.preview ? (
+                  <Alert variant="secondary">
+                    這是測試畫面。增加、扣除、時間和原因都是示範，不會寫入資料庫。
+                  </Alert>
+                ) : null}
                 <Form onSubmit={handleCreate} className="mb-4">
                   <Row className="g-3 align-items-end">
                     <Col md="auto">
@@ -344,7 +349,7 @@ export default function AdminClassCreditAllocationPage() {
                       <Button
                         type="submit"
                         variant={direction === 'deduct' ? 'danger' : 'primary'}
-                        disabled={saving || !(Number(hours) > 0)}
+                        disabled={saving || result.preview || !(Number(hours) > 0)}
                       >
                         {saving ? '處理中…' : (direction === 'deduct' ? '扣除時數' : '增加時數')}
                       </Button>
@@ -389,7 +394,7 @@ export default function AdminClassCreditAllocationPage() {
                             <Button
                               size="sm"
                               variant="outline-danger"
-                              disabled={deletingId === row.id}
+                              disabled={deletingId === row.id || result.preview}
                               onClick={() => handleDelete(row.id)}
                             >
                               {deletingId === row.id ? '刪除中…' : '刪除'}

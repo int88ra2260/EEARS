@@ -294,3 +294,40 @@ describe('isPastDeadline', () => {
     expect(isPastDeadline('2026-06-01', new Date('2026-06-02T00:00:01+08:00'))).toBe(true);
   });
 });
+
+describe('EMICENTER class credit preview', () => {
+  const {
+    isClassCreditPreviewStudent,
+    previewClassCreditDashboard,
+  } = require('../services/classCreditAllocationService');
+
+  test('shows sample activities and two classes only for 115-1', () => {
+    expect(isClassCreditPreviewStudent('emicenter')).toBe(true);
+    expect(isClassCreditPreviewStudent('B123456789')).toBe(false);
+    const data = previewClassCreditDashboard('EMICENTER', '115-1');
+    expect(data.preview).toBe(true);
+    expect(data.records.map((row) => row.creditStatus)).toEqual(['counted', 'counted', 'passport', 'excluded']);
+    expect(data.classes.map((row) => row.className)).toEqual(['英語簡報', '跨文化溝通']);
+    expect(data.canEdit).toBe(true);
+    expect(data.earnedPoints).toBe(4.5);
+    expect(data.adjustments.map((row) => row.note)).toEqual([
+      '補登 10/8 English Table 漏簽到',
+      '11/19 國際論壇重複計入，改為到場不計點',
+      '老師補登課堂表現',
+    ]);
+    expect(data.adjustments.map((row) => row.hours)).toEqual([0.75, -0.25, 0.25]);
+    const empty = previewClassCreditDashboard('EMICENTER', '114-2');
+    expect(empty.records).toEqual([]);
+    expect(empty.classes).toEqual([]);
+  });
+
+  test('applies drafted hours in the response only', () => {
+    const data = previewClassCreditDashboard('EMICENTER', '115-1', [
+      { classId: 9101, hours: 0.75 },
+      { classId: 9102, hours: 1 },
+    ]);
+    expect(data.classes.find((row) => row.classId === 9102).allocatedHours).toBe(1);
+    expect(data.allocatedHours).toBe(1.75);
+    expect(data.preview).toBe(true);
+  });
+});

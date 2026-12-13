@@ -65,7 +65,9 @@ router.get('/students', ...manageAuth, async (req, res, next) => {
         message: '請填寫學號',
       });
     }
-    const data = await classCreditAllocationService.getAdminStudentCredit(studentId, semester);
+    const data = classCreditAllocationService.isClassCreditPreviewStudent(studentId)
+      ? classCreditAllocationService.previewClassCreditDashboard(studentId, semester)
+      : await classCreditAllocationService.getAdminStudentCredit(studentId, semester);
     return res.json({ success: true, data });
   } catch (err) {
     if (err.status) {
@@ -81,6 +83,13 @@ router.get('/students', ...manageAuth, async (req, res, next) => {
 
 router.post('/adjustments', ...manageAuth, async (req, res, next) => {
   try {
+    if (classCreditAllocationService.isClassCreditPreviewStudent(req.body?.studentId)) {
+      return res.status(409).json({
+        success: false,
+        code: 'PREVIEW_ONLY',
+        message: '這是測試畫面，增加或扣除不會寫入資料庫。',
+      });
+    }
     const created = await classCreditAllocationService.createAdjustment({
       studentId: req.body?.studentId,
       semester: req.body?.semester,

@@ -616,6 +616,233 @@ function resolveAllocationStatus({
   };
 }
 
+const PREVIEW_STUDENT_ID = 'EMICENTER';
+const PREVIEW_SEMESTER = '115-1';
+
+function isClassCreditPreviewStudent(studentId) {
+  return cleanStudentId(studentId) === PREVIEW_STUDENT_ID;
+}
+
+function emptyClassCreditPreview(studentId, semester) {
+  return {
+    preview: true,
+    semester,
+    studentId,
+    deadline: null,
+    locked: false,
+    canEdit: false,
+    classCount: 0,
+    autoAllocated: false,
+    checkinHours: 0,
+    poolAdjustmentHours: 0,
+    earnedHours: 0,
+    earnedPoints: 0,
+    earnedCheckinCount: 0,
+    allocatedHours: 0,
+    allocatedPoints: 0,
+    remainingHours: 0,
+    remainingPoints: 0,
+    siteTotalHours: 0,
+    sitePointScore: 0,
+    classes: [],
+    records: [],
+    adjustments: [],
+  };
+}
+
+/**
+ * EMICENTER 的畫面示範。數字寫在程式裡，不讀寫預約、簽到或課堂加分表。
+ * 115-1 顯示多課可編輯；其他學期是空畫面。
+ */
+function previewClassCreditDashboard(studentId, semester, allocations) {
+  const sid = cleanStudentId(studentId);
+  const sem = String(semester || '').trim();
+  if (sid !== PREVIEW_STUDENT_ID) {
+    const err = new Error('這個帳號沒有課堂加分測試畫面');
+    err.status = 404;
+    err.code = 'PREVIEW_ONLY';
+    throw err;
+  }
+  if (sem !== PREVIEW_SEMESTER) return emptyClassCreditPreview(sid, sem);
+
+  const classes = [
+    {
+      classId: 9101,
+      className: '英語簡報',
+      teacherName: '王老師',
+      allocatedHours: 1,
+      adjustmentHours: 0.25,
+    },
+    {
+      classId: 9102,
+      className: '跨文化溝通',
+      teacherName: '林老師',
+      allocatedHours: 0,
+      adjustmentHours: 0,
+    },
+  ];
+  if (Array.isArray(allocations)) {
+    const allowed = new Set(classes.map((row) => row.classId));
+    const nextHours = new Map(classes.map((row) => [row.classId, row.allocatedHours]));
+    allocations.forEach((item) => {
+      const classId = Number(item.classId);
+      if (!allowed.has(classId)) {
+        const err = new Error('含有不屬於本學期的班級');
+        err.status = 400;
+        err.code = 'INVALID_CLASS';
+        throw err;
+      }
+      nextHours.set(classId, roundHours(item.hours ?? item.allocatedHours ?? 0));
+    });
+    classes.forEach((row) => {
+      row.allocatedHours = nextHours.get(row.classId);
+    });
+  }
+
+  const records = [
+    {
+      reservationId: 'preview-et',
+      eventName: 'English Table 示範',
+      eventDate: '2026-10-08',
+      startTime: '12:10',
+      eventType: 'english_table',
+      hours: 0.75,
+      points: 1.5,
+      rawPoints: 1.5,
+      creditStatus: 'counted',
+      creditStatusLabel: '計入時數',
+    },
+    {
+      reservationId: 'preview-ewl',
+      eventName: '英文寫作工坊示範',
+      eventDate: '2026-10-22',
+      startTime: '14:00',
+      eventType: 'EWL',
+      hours: 1,
+      points: 2,
+      rawPoints: 2,
+      creditStatus: 'counted',
+      creditStatusLabel: '計入時數',
+    },
+    {
+      reservationId: 'preview-jt',
+      eventName: 'Job Talk 示範',
+      eventDate: '2026-11-05',
+      startTime: '18:30',
+      eventType: 'job_talk',
+      hours: 0,
+      points: 0,
+      rawPoints: 2,
+      creditStatus: 'passport',
+      creditStatusLabel: '計入護照',
+    },
+    {
+      reservationId: 'preview-if',
+      eventName: '國際論壇示範',
+      eventDate: '2026-11-19',
+      startTime: '13:00',
+      eventType: 'international_forum',
+      hours: 0,
+      points: 0,
+      rawPoints: 2,
+      creditStatus: 'excluded',
+      creditStatusLabel: '到場不計點',
+    },
+  ];
+  const checkinHours = 1.75;
+  const poolAdjustmentHours = 0.5;
+  const earnedHours = roundHours(checkinHours + poolAdjustmentHours);
+  const totalAllocated = roundHours(classes.reduce((sum, row) => sum + row.allocatedHours, 0));
+  if (Array.isArray(allocations) && totalAllocated > earnedHours + 0.05) {
+    const err = new Error(
+      `配置時數合計 ${totalAllocated} 超過可配置庫存 ${earnedHours}（已排除計入護照的簽到）`,
+    );
+    err.status = 400;
+    err.code = 'OVER_ALLOCATION';
+    throw err;
+  }
+  const combined = classes.map((row) => combineClassCredit(row.allocatedHours, row.adjustmentHours));
+  const displayTotal = roundHours(combined.reduce((sum, item) => sum + item.displayHours, 0));
+  const classAllocations = classes.map((row, index) => {
+    const credit = combined[index];
+    return {
+      classId: row.classId,
+      className: row.className,
+      teacherName: row.teacherName,
+      allocatedHours: credit.allocatedHours,
+      allocatedPoints: hoursToPoints(credit.allocatedHours),
+      adjustmentHours: credit.adjustmentHours,
+      effectiveHours: credit.effectiveHours,
+      displayHours: credit.displayHours,
+      displayPoints: credit.displayPoints,
+      ...resolveAllocationStatus({
+        classCount: classes.length,
+        allocatedToThisClass: credit.displayHours,
+        totalAllocated: displayTotal,
+        locked: false,
+        earnedHours,
+      }),
+    };
+  });
+  const remainingHours = roundHours(Math.max(0, earnedHours - totalAllocated));
+  const adjustments = [
+    {
+      id: 'preview-add',
+      scope: 'pool',
+      classId: null,
+      className: null,
+      hours: 0.75,
+      points: 1.5,
+      note: '補登 10/8 English Table 漏簽到',
+      createdAt: '2026-11-02T02:15:00.000Z',
+    },
+    {
+      id: 'preview-deduct',
+      scope: 'pool',
+      classId: null,
+      className: null,
+      hours: -0.25,
+      points: -0.5,
+      note: '11/19 國際論壇重複計入，改為到場不計點',
+      createdAt: '2026-11-28T08:40:00.000Z',
+    },
+    {
+      id: 'preview-class',
+      scope: 'class',
+      classId: 9101,
+      className: '英語簡報',
+      hours: 0.25,
+      points: 0.5,
+      note: '老師補登課堂表現',
+      createdAt: '2026-12-01T01:20:00.000Z',
+    },
+  ];
+  return {
+    preview: true,
+    semester: sem,
+    studentId: sid,
+    deadline: '2026-12-31',
+    locked: false,
+    canEdit: true,
+    classCount: classes.length,
+    autoAllocated: false,
+    checkinHours,
+    poolAdjustmentHours,
+    earnedHours,
+    earnedPoints: hoursToPoints(earnedHours),
+    earnedCheckinCount: 2,
+    allocatedHours: totalAllocated,
+    allocatedPoints: hoursToPoints(totalAllocated),
+    remainingHours,
+    remainingPoints: hoursToPoints(remainingHours),
+    siteTotalHours: 6,
+    sitePointScore: hoursToPoints(6),
+    classes: classAllocations,
+    records,
+    adjustments,
+  };
+}
+
 /**
  * 學生配置總覽（含單課自動歸屬）
  */
@@ -1248,6 +1475,8 @@ module.exports = {
   computeEarnedInventory,
   listStudentClasses,
   getStudentAllocationDashboard,
+  isClassCreditPreviewStudent,
+  previewClassCreditDashboard,
   saveStudentAllocations,
   getClassMemberCreditView,
   getAdminStudentCredit,
