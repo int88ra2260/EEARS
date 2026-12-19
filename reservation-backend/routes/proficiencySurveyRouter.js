@@ -158,7 +158,7 @@ router.post('/:id/members/:memberId/approve', (req, res, next) => run(res, next,
 router.post('/:id/members/:memberId/ingest', (req, res, next) => run(res, next, async () => {
   res.json({
     success: true,
-    data: await survey.ingestMember(req.surveyAccess, req.params.id, req.params.memberId),
+    data: await survey.ingestMember(req.surveyAccess, req.params.id, req.params.memberId, req.body || {}),
   });
 }));
 
@@ -210,10 +210,19 @@ studentRouter.post('/current/files', (req, res, next) => {
       if (!req.file) {
         return res.status(400).json({ success: false, code: 'UPLOAD', message: '請選擇檔案' });
       }
-      res.json({
-        success: true,
-        data: await survey.addStudentFile(req.studentAccount.studentId, req.file),
-      });
+      try {
+        res.json({
+          success: true,
+          data: await survey.addStudentFile(
+            req.studentAccount.studentId,
+            req.file,
+            req.body?.expectedRevision,
+          ),
+        });
+      } catch (error) {
+        if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+        throw error;
+      }
       return undefined;
     });
   });
@@ -222,7 +231,11 @@ studentRouter.post('/current/files', (req, res, next) => {
 studentRouter.delete('/current/files/:fileId', (req, res, next) => run(res, next, async () => {
   res.json({
     success: true,
-    data: await survey.deleteStudentFile(req.studentAccount.studentId, req.params.fileId),
+    data: await survey.deleteStudentFile(
+      req.studentAccount.studentId,
+      req.params.fileId,
+      req.query?.expectedRevision,
+    ),
   });
 }));
 

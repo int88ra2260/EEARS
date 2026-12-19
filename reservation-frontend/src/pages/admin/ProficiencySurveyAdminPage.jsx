@@ -75,6 +75,21 @@ const STATUS_LABEL = {
   ingest_failed: '入庫失敗',
 };
 
+const CENTER_CONFIRMED_STATUSES = ['dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed'];
+
+function departmentSeesCenterConfirm(member, canManage) {
+  return !canManage
+    && Boolean(member?.confirmedByCenter)
+    && CENTER_CONFIRMED_STATUSES.includes(member?.status);
+}
+
+function memberStatusLabel(member, canManage) {
+  if (departmentSeesCenterConfirm(member, canManage)) {
+    return member.status === 'confirmed_none' ? '中心已確認尚未取得' : '中心已確認';
+  }
+  return STATUS_LABEL[member?.status] || member?.status;
+}
+
 function emptyForm(semester) {
   return {
     semesterId: semester || '',
@@ -179,6 +194,15 @@ export default function ProficiencySurveyAdminPage() {
       await fn();
     } catch (err) {
       setError(err.message);
+      if (review?.member?.id && ['STALE', 'NOT_REVIEWABLE', 'NOT_INGESTABLE', 'LOCKED'].includes(err.code)) {
+        try {
+          const data = await getProficiencyMember(token, selectedId, review.member.id);
+          setReview(data);
+          await loadDetail(selectedId);
+        } catch (reloadError) {
+          setError(reloadError.message);
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -210,7 +234,9 @@ export default function ProficiencySurveyAdminPage() {
   const reviewHint = !review?.submission
     ? '這位學生還沒有填報。'
     : review.member.status === 'pending_review'
-      ? '請核對下面的填報內容。確認後只更新名單狀態，中心入庫才會寫入英檢成績。'
+      ? '請核對下面的填報內容。學生在你確認前仍可修改；若內容已更新，請重新開啟後再確認。確認後只更新名單狀態，中心入庫才會寫入英檢成績。'
+    : departmentSeesCenterConfirm(review.member, canManage)
+      ? '中心負責人已先確認這筆。'
     : review.member.status === 'dept_confirmed'
       ? '系所已確認。中心入庫後才會寫入英檢成績。'
       : '這是已送出的填報內容。';
@@ -510,7 +536,7 @@ export default function ProficiencySurveyAdminPage() {
                     <td>{row.studentName}</td>
                     <td>{row.grade ? `大${['', '一', '二', '三', '四', '五', '六', '七'][row.grade] || row.grade}` : ''}</td>
                     <td>{row.departmentName}</td>
-                    <td>{STATUS_LABEL[row.status] || row.status}</td>
+                    <td>{memberStatusLabel(row, canManage)}</td>
                     <td>
                       <ViewButton
                         active={viewing}
@@ -541,6 +567,9 @@ export default function ProficiencySurveyAdminPage() {
           {review ? (
             <>
               <p className="small text-muted">{reviewHint}</p>
+              {departmentSeesCenterConfirm(review.member, canManage) ? (
+                <Alert variant="info">中心負責人已先確認這筆，系所端不必再確認。</Alert>
+              ) : null}
               {!review.submission ? <p className="mb-0">尚未填報。</p> : (
                 <>
                   <p>{review.submission.hasScore ? '學生回報有成績' : '學生回報尚未取得成績'}</p>
@@ -612,7 +641,10 @@ export default function ProficiencySurveyAdminPage() {
                           disabled={busy || !approveReady}
                           aria-describedby={approveReady ? undefined : 'proficiency-approve-hint'}
                           onClick={() => run(async () => {
-                            const data = await approveProficiencyMember(token, selectedId, review.member.id, { checks });
+                            const data = await approveProficiencyMember(token, selectedId, review.member.id, {
+                              checks,
+                              expectedRevision: review.member.revision,
+                            });
                             setReview(data);
                             setMessage(hasScore
                               ? '已確認。中心入庫後才會寫入英檢成績。'
@@ -628,7 +660,9 @@ export default function ProficiencySurveyAdminPage() {
                           variant="success"
                           disabled={busy}
                           onClick={() => run(async () => {
-                            const data = await ingestProficiencyMember(token, selectedId, review.member.id);
+                            const data = await ingestProficiencyMember(token, selectedId, review.member.id, {
+                              expectedRevision: review.member.revision,
+                            });
                             setReview(data);
                             if (data.member.status === 'ingest_failed') {
                               setError(data.submission?.ingestError || '沒有寫入正式成績。');
@@ -647,7 +681,10 @@ export default function ProficiencySurveyAdminPage() {
                           disabled={busy || !returnReady}
                           aria-describedby={returnReady ? undefined : 'proficiency-return-hint'}
                           onClick={() => run(async () => {
-                            const data = await returnProficiencyMember(token, selectedId, review.member.id, { reason });
+                            const data = await returnProficiencyMember(token, selectedId, review.member.id, {
+                              reason,
+                              expectedRevision: review.member.revision,
+                            });
                             setReview(data);
                             setMessage('已退回。');
                             await loadDetail(selectedId);

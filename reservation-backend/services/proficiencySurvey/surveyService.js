@@ -47,8 +47,9 @@ const ALLOWED_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const MAX_FILES = 3;
 const SUBMITTED = new Set(['pending_review', 'returned', 'dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
 const CONFIRMED = new Set(['dept_confirmed', 'confirmed_score', 'confirmed_none']);
-const LOCKED = new Set(['pending_review', 'dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
+const LOCKED = new Set(['dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed']);
 const CLOSE_BLOCKING = ['pending_review', 'returned', 'dept_confirmed', 'ingest_failed'];
+const STALE_MESSAGE = '這筆資料剛被更新，請重新整理後再操作';
 
 class SurveyError extends Error {
   constructor(status, code, message) {
@@ -113,6 +114,69 @@ async function departmentScope(access) {
 
 function reviewStillOpen(survey, today = todayTaipei()) {
   return today <= survey.reviewEnd;
+}
+
+function isStudentLockedStatus(status) {
+  return LOCKED.has(status);
+}
+
+function isCenterConfirmed(member) {
+  return Boolean(member?.confirmedByCenter)
+    && (CONFIRMED.has(member.status) || member.status === 'ingest_failed');
+}
+
+function revisionMatches(current, expected) {
+  if (expected === '' || expected == null) return false;
+  const parsed = Number(expected);
+  return Number.isInteger(parsed) && parsed === Number(current || 0);
+}
+
+function assertRevision(member, expectedRevision) {
+  if (!revisionMatches(member.revision, expectedRevision)) {
+    throw fail(409, 'STALE', STALE_MESSAGE);
+  }
+}
+
+function assertStudentCanEdit(member, survey, today, { submitting }) {
+  if (isStudentLockedStatus(member.status)) {
+    throw fail(409, 'LOCKED', '系所已確認，不能再修改');
+  }
+  if (survey.studentStart && today < survey.studentStart) {
+    throw fail(409, 'NOT_OPEN', '還沒到填報開始日');
+  }
+  if (submitting && member.status === 'not_submitted' && today > survey.studentEnd) {
+    throw fail(409, 'DEADLINE', '已過填報截止日，這筆維持未填報');
+  }
+  if ((member.status === 'returned' || member.status === 'pending_review') && !reviewStillOpen(survey, today)) {
+    throw fail(409, 'DEADLINE', member.status === 'returned' && submitting
+      ? '已過系所審核截止日，不能再送補正'
+      : '已過系所審核截止日，不能再修改');
+  }
+}
+
+async function lockMemberById(memberId, transaction) {
+  const member = await ProficiencySurveyMember.findByPk(memberId, {
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  if (!member || member.removedAt) throw fail(404, 'NOT_FOUND', '找不到這位學生');
+  return member;
+}
+
+async function lockLatestSubmission(memberId, transaction) {
+  return ProficiencySurveySubmission.findOne({
+    where: { memberId },
+    order: [['id', 'DESC']],
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+}
+
+async function bumpRevision(member, patch, transaction) {
+  await member.update({
+    ...patch,
+    revision: Number(member.revision || 0) + 1,
+  }, { transaction });
 }
 
 function inScope(member, scope) {
@@ -497,7 +561,13 @@ async function addMember(access, id, studentId) {
     where: { surveyId: survey.id, studentId: profile.studentId },
   });
   if (existing && !existing.removedAt) throw fail(409, 'ALREADY_LISTED', '這位學生已在名單');
-  const payload = { ...profile, addedManually: true, removedAt: null, status: 'not_submitted' };
+  const payload = {
+    ...profile,
+    addedManually: true,
+    removedAt: null,
+    status: 'not_submitted',
+    confirmedByCenter: false,
+  };
   if (existing) await existing.update(payload);
   else await ProficiencySurveyMember.create({ ...payload, surveyId: survey.id });
   await audit(survey.id, 'add_student', access.user, { studentId: profile.studentId });
@@ -625,48 +695,46 @@ async function studentTask(studentId) {
 async function saveStudentSubmission(studentId, body, { submitting }) {
   const task = await studentTask(studentId);
   if (!task.survey || !task.member) throw fail(404, 'NOT_IN_SURVEY', '這期調查名單沒有你');
-  if (LOCKED.has(task.member.status)) throw fail(409, 'LOCKED', '這筆已送出或已確認，不能再改');
   const today = todayTaipei();
-  const correcting = task.member.status === 'returned';
-  if (submitting && !correcting && today > task.survey.studentEnd && task.member.status === 'not_submitted') {
-    throw fail(409, 'DEADLINE', '已過填報截止日，這筆維持未填報');
-  }
-  if (submitting && correcting && !reviewStillOpen(task.survey, today)) {
-    throw fail(409, 'DEADLINE', '已過系所審核截止日，不能再送補正');
-  }
-  if (task.survey.studentStart && today < task.survey.studentStart) {
-    throw fail(409, 'NOT_OPEN', '還沒到填報開始日');
-  }
   const cleaned = cleanSubmission(body, { submitting });
-  let submission = task.submission
-    ? await ProficiencySurveySubmission.findByPk(task.submission.id)
-    : null;
-  if (!submission) {
-    submission = await ProficiencySurveySubmission.create({
-      memberId: task.member.id,
+  await sequelize.transaction(async (transaction) => {
+    const member = await lockMemberById(task.member.id, transaction);
+    assertStudentCanEdit(member, task.survey, today, { submitting });
+    assertRevision(member, body?.expectedRevision);
+    let submission = await lockLatestSubmission(member.id, transaction);
+    if (!submission) {
+      submission = await ProficiencySurveySubmission.create({
+        memberId: member.id,
+        hasScore: cleaned.hasScore,
+        exams: cleaned.exams,
+        declared: cleaned.declared,
+      }, { transaction });
+    }
+    const fileCount = await ProficiencySurveyFile.count({
+      where: { submissionId: submission.id },
+      transaction,
+    });
+    if (submitting && cleaned.hasScore && (fileCount < 1 || fileCount > MAX_FILES)) {
+      throw fail(400, 'FILE_REQUIRED', '有成績時請上傳 1 到 3 個證明檔');
+    }
+    if (!cleaned.hasScore) {
+      await removeSubmissionFiles(submission.id, transaction);
+    }
+    await submission.update({
       hasScore: cleaned.hasScore,
       exams: cleaned.exams,
       declared: cleaned.declared,
-    });
-  }
-  const fileCount = await ProficiencySurveyFile.count({ where: { submissionId: submission.id } });
-  if (submitting && cleaned.hasScore && (fileCount < 1 || fileCount > MAX_FILES)) {
-    throw fail(400, 'FILE_REQUIRED', '有成績時請上傳 1 到 3 個證明檔');
-  }
-  if (!cleaned.hasScore) {
-    await removeSubmissionFiles(submission.id);
-  }
-  const member = await ProficiencySurveyMember.findByPk(task.member.id);
-  await submission.update({
-    hasScore: cleaned.hasScore,
-    exams: cleaned.exams,
-    declared: cleaned.declared,
-    submittedAt: submitting ? new Date() : submission.submittedAt,
-    ingestStatus: 'none',
-    ingestError: null,
-    returnReason: submitting ? null : submission.returnReason,
+      submittedAt: submitting ? new Date() : submission.submittedAt,
+      ingestStatus: 'none',
+      ingestError: null,
+      returnReason: submitting ? null : submission.returnReason,
+    }, { transaction });
+    await bumpRevision(
+      member,
+      submitting ? { status: 'pending_review', confirmedByCenter: false } : {},
+      transaction,
+    );
   });
-  if (submitting) await member.update({ status: 'pending_review' });
   return studentTask(studentId);
 }
 
@@ -689,59 +757,65 @@ function resolveStoredFile(storedName) {
   return full;
 }
 
-async function removeSubmissionFiles(submissionId) {
-  const files = await ProficiencySurveyFile.findAll({ where: { submissionId } });
+async function removeSubmissionFiles(submissionId, transaction) {
+  const files = await ProficiencySurveyFile.findAll({ where: { submissionId }, transaction });
   for (const file of files) {
     const full = resolveStoredFile(file.storedName);
     if (full && fs.existsSync(full)) fs.unlinkSync(full);
-    await file.destroy();
+    await file.destroy({ transaction });
   }
 }
 
-async function editableSubmission(studentId) {
+async function withEditableSubmission(studentId, expectedRevision, work) {
   const task = await studentTask(studentId);
-  if (!task.member) throw fail(404, 'NOT_IN_SURVEY', '這期調查名單沒有你');
-  if (LOCKED.has(task.member.status)) {
-    throw fail(409, 'LOCKED', '審核中或已確認的附件不能更換');
-  }
-  let submission = task.submission
-    ? await ProficiencySurveySubmission.findByPk(task.submission.id)
-    : null;
-  if (!submission) {
-    submission = await ProficiencySurveySubmission.create({
-      memberId: task.member.id,
-      hasScore: true,
-      exams: [],
-      declared: false,
+  if (!task.survey || !task.member) throw fail(404, 'NOT_IN_SURVEY', '這期調查名單沒有你');
+  await sequelize.transaction(async (transaction) => {
+    const member = await lockMemberById(task.member.id, transaction);
+    assertStudentCanEdit(member, task.survey, todayTaipei(), { submitting: false });
+    assertRevision(member, expectedRevision);
+    let submission = await lockLatestSubmission(member.id, transaction);
+    if (!submission) {
+      submission = await ProficiencySurveySubmission.create({
+        memberId: member.id,
+        hasScore: true,
+        exams: [],
+        declared: false,
+      }, { transaction });
+    }
+    await work(submission, transaction);
+    await bumpRevision(member, {}, transaction);
+  });
+  return studentTask(studentId);
+}
+
+async function addStudentFile(studentId, file, expectedRevision) {
+  return withEditableSubmission(studentId, expectedRevision, async (submission, transaction) => {
+    const count = await ProficiencySurveyFile.count({
+      where: { submissionId: submission.id },
+      transaction,
     });
-  }
-  return submission;
+    if (count >= MAX_FILES) throw fail(400, 'FILE_LIMIT', '每筆最多 3 個證明檔');
+    await ProficiencySurveyFile.create({
+      submissionId: submission.id,
+      storedName: file.filename,
+      originalName: safeNormalizeFilename(file.originalname || 'score').slice(0, 255),
+      mime: file.mimetype,
+      size: file.size,
+    }, { transaction });
+  });
 }
 
-async function addStudentFile(studentId, file) {
-  const submission = await editableSubmission(studentId);
-  const count = await ProficiencySurveyFile.count({ where: { submissionId: submission.id } });
-  if (count >= MAX_FILES) throw fail(400, 'FILE_LIMIT', '每筆最多 3 個證明檔');
-  await ProficiencySurveyFile.create({
-    submissionId: submission.id,
-    storedName: file.filename,
-    originalName: safeNormalizeFilename(file.originalname || 'score').slice(0, 255),
-    mime: file.mimetype,
-    size: file.size,
+async function deleteStudentFile(studentId, fileId, expectedRevision) {
+  return withEditableSubmission(studentId, expectedRevision, async (submission, transaction) => {
+    const file = await ProficiencySurveyFile.findOne({
+      where: { id: fileId, submissionId: submission.id },
+      transaction,
+    });
+    if (!file) throw fail(404, 'NOT_FOUND', '找不到檔案');
+    const full = resolveStoredFile(file.storedName);
+    if (full && fs.existsSync(full)) fs.unlinkSync(full);
+    await file.destroy({ transaction });
   });
-  return studentTask(studentId);
-}
-
-async function deleteStudentFile(studentId, fileId) {
-  const submission = await editableSubmission(studentId);
-  const file = await ProficiencySurveyFile.findOne({
-    where: { id: fileId, submissionId: submission.id },
-  });
-  if (!file) throw fail(404, 'NOT_FOUND', '找不到檔案');
-  const full = resolveStoredFile(file.storedName);
-  if (full && fs.existsSync(full)) fs.unlinkSync(full);
-  await file.destroy();
-  return studentTask(studentId);
 }
 
 function presentSubmission(submission) {
@@ -867,21 +941,27 @@ async function approveMember(access, surveyId, memberId, body) {
   const detail = await memberDetail(access, surveyId, memberId);
   if (detail.survey.status !== 'published') throw fail(409, 'NOT_OPEN', '這期調查不在審核階段');
   assertReviewerDeadline(access, detail.survey);
-  const member = await ProficiencySurveyMember.findByPk(detail.member.id);
-  const submission = detail.submission
-    ? await ProficiencySurveySubmission.findByPk(detail.submission.id)
-    : null;
-  if (!submission || member.status !== 'pending_review') {
-    throw fail(409, 'NOT_REVIEWABLE', '這筆目前不能審核');
-  }
   const checks = body?.checks || {};
   const note = body?.note ? String(body.note).slice(0, 500) : null;
-  if (!submission.hasScore) {
-    if (!checks.identity || !checks.none) {
-      throw fail(400, 'CHECKS', '請確認學生身分，以及尚未取得成績');
+  let studentId = detail.member.studentId;
+  let confirmedNone = false;
+  await sequelize.transaction(async (transaction) => {
+    const member = await lockMemberById(detail.member.id, transaction);
+    assertRevision(member, body?.expectedRevision);
+    const submission = await lockLatestSubmission(member.id, transaction);
+    if (!submission || member.status !== 'pending_review') {
+      throw fail(409, 'NOT_REVIEWABLE', '這筆目前不能審核');
     }
-    await sequelize.transaction(async (transaction) => {
-      await member.update({ status: 'confirmed_none' }, { transaction });
+    studentId = member.studentId;
+    if (!submission.hasScore) {
+      if (!checks.identity || !checks.none) {
+        throw fail(400, 'CHECKS', '請確認學生身分，以及尚未取得成績');
+      }
+      confirmedNone = true;
+      await bumpRevision(member, {
+        status: 'confirmed_none',
+        confirmedByCenter: Boolean(access.manage),
+      }, transaction);
       await submission.update({
         ingestStatus: 'skipped',
         ingestError: null,
@@ -889,15 +969,15 @@ async function approveMember(access, surveyId, memberId, body) {
         reviewedAt: new Date(),
         reviewedBy: actorName(access.user),
       }, { transaction });
-    });
-    await audit(surveyId, 'confirm_none', access.user, { studentId: member.studentId });
-    return memberDetail(access, surveyId, memberId);
-  }
-  if (!checks.identity || !checks.examMeta || !checks.scores) {
-    throw fail(400, 'CHECKS', '三項確認都要勾選才能通過');
-  }
-  await sequelize.transaction(async (transaction) => {
-    await member.update({ status: 'dept_confirmed' }, { transaction });
+      return;
+    }
+    if (!checks.identity || !checks.examMeta || !checks.scores) {
+      throw fail(400, 'CHECKS', '三項確認都要勾選才能通過');
+    }
+    await bumpRevision(member, {
+      status: 'dept_confirmed',
+      confirmedByCenter: Boolean(access.manage),
+    }, transaction);
     await submission.update({
       ingestStatus: 'none',
       ingestError: null,
@@ -906,25 +986,25 @@ async function approveMember(access, surveyId, memberId, body) {
       reviewedBy: actorName(access.user),
     }, { transaction });
   });
-  await audit(surveyId, 'dept_confirm', access.user, { studentId: member.studentId });
+  await audit(surveyId, confirmedNone ? 'confirm_none' : 'dept_confirm', access.user, { studentId });
   return memberDetail(access, surveyId, memberId);
 }
 
-async function ingestMember(access, surveyId, memberId) {
+async function ingestMember(access, surveyId, memberId, body) {
   await requireManage(access);
   const detail = await memberDetail(access, surveyId, memberId);
   if (detail.survey.status !== 'published') throw fail(409, 'NOT_OPEN', '這期調查不在審核階段');
-  const member = await ProficiencySurveyMember.findByPk(detail.member.id);
-  const submission = detail.submission
-    ? await ProficiencySurveySubmission.findByPk(detail.submission.id)
-    : null;
-  if (!submission?.hasScore || !['dept_confirmed', 'ingest_failed'].includes(member.status)) {
-    throw fail(409, 'NOT_INGESTABLE', '這筆還沒有經系所確認，或沒有成績可入庫');
-  }
+  const studentId = detail.member.studentId;
   try {
     await sequelize.transaction(async (transaction) => {
+      const member = await lockMemberById(detail.member.id, transaction);
+      assertRevision(member, body?.expectedRevision);
+      const submission = await lockLatestSubmission(member.id, transaction);
+      if (!submission?.hasScore || !['dept_confirmed', 'ingest_failed'].includes(member.status)) {
+        throw fail(409, 'NOT_INGESTABLE', '這筆還沒有經系所確認，或沒有成績可入庫');
+      }
       await writeExams(member.studentId, submission.exams || [], detail.survey.semesterId, transaction);
-      await member.update({ status: 'confirmed_score' }, { transaction });
+      await bumpRevision(member, { status: 'confirmed_score' }, transaction);
       await submission.update({
         ingestStatus: 'ingested',
         ingestError: null,
@@ -934,19 +1014,28 @@ async function ingestMember(access, surveyId, memberId) {
     });
   } catch (error) {
     if (error instanceof SurveyError && ['INGEST_CONFLICT', 'CEFR_UNMAPPED', 'NO_STUDENT'].includes(error.code)) {
-      await member.update({ status: 'ingest_failed' });
-      await submission.update({
-        ingestStatus: 'failed',
-        ingestError: error.message,
-        reviewedAt: new Date(),
-        reviewedBy: actorName(access.user),
+      await sequelize.transaction(async (transaction) => {
+        const member = await lockMemberById(detail.member.id, transaction);
+        if (!['dept_confirmed', 'ingest_failed'].includes(member.status)) {
+          throw fail(409, 'NOT_INGESTABLE', '這筆狀態已變更，沒有寫入入庫失敗');
+        }
+        const submission = await lockLatestSubmission(member.id, transaction);
+        await bumpRevision(member, { status: 'ingest_failed' }, transaction);
+        if (submission) {
+          await submission.update({
+            ingestStatus: 'failed',
+            ingestError: error.message,
+            reviewedAt: new Date(),
+            reviewedBy: actorName(access.user),
+          }, { transaction });
+        }
       });
-      await audit(surveyId, 'ingest_failed', access.user, { studentId: member.studentId });
+      await audit(surveyId, 'ingest_failed', access.user, { studentId });
       return memberDetail(access, surveyId, memberId);
     }
     throw error;
   }
-  await audit(surveyId, 'ingest', access.user, { studentId: member.studentId });
+  await audit(surveyId, 'ingest', access.user, { studentId });
   return memberDetail(access, surveyId, memberId);
 }
 
@@ -956,21 +1045,24 @@ async function returnMember(access, surveyId, memberId, body) {
   assertReviewerDeadline(access, detail.survey);
   const reason = String(body?.reason || '').trim();
   if (!reason) throw fail(400, 'REASON_REQUIRED', '退回時請填原因');
-  const member = await ProficiencySurveyMember.findByPk(detail.member.id);
-  const submission = detail.submission
-    ? await ProficiencySurveySubmission.findByPk(detail.submission.id)
-    : null;
-  if (!submission || !['pending_review', 'dept_confirmed', 'ingest_failed'].includes(member.status)) {
-    throw fail(409, 'NOT_REVIEWABLE', '這筆目前不能退回');
-  }
-  await member.update({ status: 'returned' });
-  await submission.update({
-    returnReason: reason.slice(0, 500),
-    reviewNote: body?.note ? String(body.note).slice(0, 500) : submission.reviewNote,
-    reviewedAt: new Date(),
-    reviewedBy: actorName(access.user),
+  let studentId = detail.member.studentId;
+  await sequelize.transaction(async (transaction) => {
+    const member = await lockMemberById(detail.member.id, transaction);
+    assertRevision(member, body?.expectedRevision);
+    const submission = await lockLatestSubmission(member.id, transaction);
+    if (!submission || !['pending_review', 'dept_confirmed', 'ingest_failed'].includes(member.status)) {
+      throw fail(409, 'NOT_REVIEWABLE', '這筆目前不能退回');
+    }
+    studentId = member.studentId;
+    await bumpRevision(member, { status: 'returned', confirmedByCenter: false }, transaction);
+    await submission.update({
+      returnReason: reason.slice(0, 500),
+      reviewNote: body?.note ? String(body.note).slice(0, 500) : submission.reviewNote,
+      reviewedAt: new Date(),
+      reviewedBy: actorName(access.user),
+    }, { transaction });
   });
-  await audit(surveyId, 'return', access.user, { studentId: member.studentId });
+  await audit(surveyId, 'return', access.user, { studentId });
   return memberDetail(access, surveyId, memberId);
 }
 
@@ -1084,6 +1176,9 @@ module.exports = {
   addStudentFile,
   approveMember,
   ingestMember,
+  isStudentLockedStatus,
+  isCenterConfirmed,
+  revisionMatches,
   closeSurvey,
   createSurvey,
   deleteStudentFile,

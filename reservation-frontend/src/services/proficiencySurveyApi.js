@@ -63,8 +63,11 @@ export function approveProficiencyMember(token, surveyId, memberId, body) {
   });
 }
 
-export function ingestProficiencyMember(token, surveyId, memberId) {
-  return request(token, `${ADMIN}/${surveyId}/members/${memberId}/ingest`, { method: 'POST' });
+export function ingestProficiencyMember(token, surveyId, memberId, body) {
+  return request(token, `${ADMIN}/${surveyId}/members/${memberId}/ingest`, {
+    method: 'POST',
+    body: JSON.stringify(body || {}),
+  });
 }
 
 export function returnProficiencyMember(token, surveyId, memberId, body) {
@@ -125,12 +128,14 @@ export function saveStudentProficiencySurvey(token, body) {
   return request(token, `${STUDENT}/current`, { method: 'PUT', body: JSON.stringify(body) });
 }
 
-export function uploadStudentProficiencyFile(token, file) {
+export function uploadStudentProficiencyFile(token, file, expectedRevision) {
   const body = new FormData();
   body.append('file', file);
+  body.append('expectedRevision', String(expectedRevision ?? ''));
   return request(token, `${STUDENT}/current/files`, { method: 'POST', body });
 }
 
-export function deleteStudentProficiencyFile(token, fileId) {
-  return request(token, `${STUDENT}/current/files/${fileId}`, { method: 'DELETE' });
+export function deleteStudentProficiencyFile(token, fileId, expectedRevision) {
+  const query = new URLSearchParams({ expectedRevision: String(expectedRevision ?? '') });
+  return request(token, `${STUDENT}/current/files/${fileId}?${query}`, { method: 'DELETE' });
 }

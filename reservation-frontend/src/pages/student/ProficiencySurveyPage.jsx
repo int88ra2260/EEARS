@@ -80,9 +80,10 @@ export default function ProficiencySurveyPage() {
   const status = task?.member?.status;
   const pastStudentDeadline = Boolean(today && task?.survey?.studentEnd && today > task.survey.studentEnd);
   const pastReviewDeadline = Boolean(today && task?.survey?.reviewEnd && today > task.survey.reviewEnd);
-  const locked = ['pending_review', 'dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed'].includes(status)
+  const locked = ['dept_confirmed', 'confirmed_score', 'confirmed_none', 'ingest_failed'].includes(status)
     || (status === 'not_submitted' && pastStudentDeadline)
-    || (status === 'returned' && pastReviewDeadline);
+    || (status === 'returned' && pastReviewDeadline)
+    || (status === 'pending_review' && pastReviewDeadline);
   const examTypes = task?.examTypes || [];
 
   const updateExam = (index, patch) => {
@@ -113,7 +114,19 @@ export default function ProficiencySurveyPage() {
     exams: hasScore ? exams : [],
     declared: hasScore ? declared : false,
     submit,
+    expectedRevision: task?.member?.revision,
   });
+
+  const reloadAfterConflict = async (err) => {
+    setError(err.message);
+    if (!['STALE', 'LOCKED', 'DEADLINE'].includes(err.code)) return;
+    try {
+      const data = await getStudentProficiencySurvey(token);
+      applyTask(data);
+    } catch (reloadError) {
+      setError(reloadError.message);
+    }
+  };
 
   const save = async (submit) => {
     setSaving(true);
@@ -127,9 +140,9 @@ export default function ProficiencySurveyPage() {
     try {
       const data = await saveStudentProficiencySurvey(token, payload(submit));
       applyTask(data);
-      setMessage(submit ? '已送出，等待系所審核。' : '已儲存。');
+      setMessage(submit ? '已送出。系所確認前仍可修改。' : '已儲存。');
     } catch (err) {
-      setError(err.message);
+      await reloadAfterConflict(err);
     } finally {
       setSaving(false);
     }
@@ -141,20 +154,20 @@ export default function ProficiencySurveyPage() {
     if (!file) return;
     setError('');
     try {
-      const data = await uploadStudentProficiencyFile(token, file);
+      const data = await uploadStudentProficiencyFile(token, file, task?.member?.revision);
       applyTask(data);
     } catch (err) {
-      setError(err.message);
+      await reloadAfterConflict(err);
     }
   };
 
   const onDeleteFile = async (fileId) => {
     setError('');
     try {
-      const data = await deleteStudentProficiencyFile(token, fileId);
+      const data = await deleteStudentProficiencyFile(token, fileId, task?.member?.revision);
       applyTask(data);
     } catch (err) {
-      setError(err.message);
+      await reloadAfterConflict(err);
     }
   };
 
@@ -185,6 +198,9 @@ export default function ProficiencySurveyPage() {
           </p>
           {task.submission?.returnReason ? (
             <Alert variant="warning">退回原因：{task.submission.returnReason}</Alert>
+          ) : null}
+          {status === 'pending_review' && !locked ? (
+            <Alert variant="info">已送出。系所確認前仍可修改。</Alert>
           ) : null}
           <p className="proficiency-survey__lead">即使尚未取得成績，也可以完成回報。</p>
           <div className="proficiency-survey__choices">
@@ -350,11 +366,11 @@ export default function ProficiencySurveyPage() {
             <Alert variant="info">
               {status === 'returned' && pastReviewDeadline
                 ? '已過系所審核截止日，不能再送補正。'
+                : status === 'pending_review' && pastReviewDeadline
+                  ? '已過系所審核截止日，不能再修改。'
                 : status === 'not_submitted' && pastStudentDeadline
                   ? '已過填報截止日，這筆維持未填報。'
-                  : status === 'dept_confirmed' || status === 'confirmed_score' || status === 'confirmed_none'
-                  ? '系所已確認，不能再修改。'
-                  : '這筆已送出。系所審核完成前不能修改。'}
+                  : '系所已確認，不能再修改。'}
             </Alert>
           )}
         </>

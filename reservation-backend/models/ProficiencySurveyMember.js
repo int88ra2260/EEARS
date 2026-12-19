@@ -26,6 +26,8 @@ const ProficiencySurveyMember = sequelize.define('ProficiencySurveyMember', {
   },
   addedManually: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   removedAt: { type: DataTypes.DATE, allowNull: true },
+  revision: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  confirmedByCenter: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 }, {
   tableName: 'proficiency_survey_members',
   indexes: [
