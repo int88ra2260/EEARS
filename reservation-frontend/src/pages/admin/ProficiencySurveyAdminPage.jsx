@@ -731,7 +731,7 @@ function DepartmentEditor({ token, rows, setRows, onError, open }) {
               <th>系所</th>
               <th>承辦人</th>
               <th>通知信箱</th>
-              <th>員工編號</th>
+              <th>登入帳號</th>
               <th />
             </tr>
           </thead>
@@ -761,7 +761,7 @@ function DepartmentRow({ token, row, onSaved, onError }) {
         <Form.Control
           size="sm"
           value={reviewerUsername}
-          placeholder="單一入口員工編號"
+          placeholder="員工編號或本地帳號"
           onChange={(event) => setReviewerUsername(event.target.value)}
         />
       </td>

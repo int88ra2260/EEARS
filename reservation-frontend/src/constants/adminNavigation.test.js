@@ -79,11 +79,11 @@ describe('survey reviewer nav', () => {
     const profile = buildAccessProfile(staffToken('survey_reviewer'), 'office_staff');
     const ctx = buildNavContextFromAccessProfile(profile);
     const visible = filterVisibleNav(ADMIN_NAV_SECTIONS, ctx);
-    expect(visible.map((section) => section.id)).toEqual(['learning-outcomes']);
+    expect(visible.map((section) => section.id)).toEqual(['learning-outcomes', 'accounts']);
     const leaves = visible.flatMap((section) => (section.children || []).map((child) => child.id));
-    expect(leaves).toEqual(['proficiency-survey']);
+    expect(leaves).toEqual(['proficiency-survey', 'account-reset']);
     expect(canAccessAdminRoute(profile, '/admin/proficiency-surveys')).toBe(true);
-    expect(canAccessAdminRoute(profile, '/admin/account/reset')).toBe(false);
+    expect(canAccessAdminRoute(profile, '/admin/account/reset')).toBe(true);
     expect(canAccessAdminRoute(profile, '/admin/account')).toBe(false);
   });
 });

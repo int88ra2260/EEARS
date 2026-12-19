@@ -103,8 +103,8 @@ export const STAFF_LEVEL_SUMMARY = {
     ],
   },
   survey_reviewer: {
-    description: '只能審核自己信箱所對應系所的英語能力調查，沒有其他後台功能。',
-    permissions: ['英語能力調查審核'],
+    description: '只能審核自己帳號所綁定系所的英語能力調查。本地帳號可自行變更密碼。',
+    permissions: ['英語能力調查審核', '變更密碼'],
   },
   deputy_manager: {
     description: '跨活動預約、英檢培力、公告週報、學生端內容與帳號治理（不含 admin／執行長與學習歷程中心）。',

@@ -162,7 +162,6 @@ export function isNavItemVisible(visibility, c) {
       ));
     }
     case 'accountNav':
-      if (c?.accessProfile?.staffLevel === 'survey_reviewer') return false;
       if (c?.accessProfile?.permissionSet?.has(P.CAN_MANAGE_ACCOUNTS)) return true;
       return !!c?.accessProfile?.role;
     default:
@@ -207,7 +206,10 @@ export function getDefaultExpandedSectionIds(c, visibleSections) {
   } else if (role === 'teacher' && teacherLevel === 'regular') {
     ids.add('classes');
   } else if (role === 'office_staff') {
-    if (c?.accessProfile?.staffLevel === 'survey_reviewer') ids.add('learning-outcomes');
+    if (c?.accessProfile?.staffLevel === 'survey_reviewer') {
+      ids.add('learning-outcomes');
+      ids.add('accounts');
+    }
     else ids.add('events');
   } else if (role === 'worker') {
     if (workerLevel === 'bestep_ops') ids.add('english');

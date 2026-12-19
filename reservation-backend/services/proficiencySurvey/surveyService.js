@@ -107,7 +107,7 @@ async function departmentScope(access) {
     ? rows.filter((row) => String(row.reviewerUsername || '').trim().toUpperCase() === username)
     : [];
   if (!mine.length) {
-    throw fail(403, 'NO_DEPARTMENT', '這個單一入口帳號還沒綁到系所。請中心在系所承辦人填員工編號。');
+    throw fail(403, 'NO_DEPARTMENT', '這個帳號還沒綁到系所。請中心在系所承辦人填與登入帳號相同的員工編號或本地帳號。');
   }
   return mine;
 }

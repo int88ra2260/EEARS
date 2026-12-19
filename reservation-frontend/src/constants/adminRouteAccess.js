@@ -578,7 +578,7 @@ export const ADMIN_ROUTE_ACCESS = [
 
   { pattern: '/admin/accounts', label: '帳號管理', anyPermissions: [P.CAN_MANAGE_ACCOUNTS] },
   { pattern: '/admin/account', label: '帳號管理', anyPermissions: [P.CAN_MANAGE_ACCOUNTS] },
-  { pattern: '/admin/account/reset', label: '變更密碼', allowAuthenticated: true, denyWorkerLevels: ['event_ops'], denyStaffLevels: ['survey_reviewer'] },
+  { pattern: '/admin/account/reset', label: '變更密碼', allowAuthenticated: true, denyWorkerLevels: ['event_ops'] },
 ];
 
 function normalizePathname(pathname) {
